@@ -110,7 +110,7 @@ export async function buildCollage(items: CollageItem[], siteLabel: string): Pro
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("canvas를 쓸 수 없습니다.");
 
-  ctx.fillStyle = "#0a0a0a";
+  ctx.fillStyle = "#171717";
   ctx.fillRect(0, 0, WIDTH, height);
 
   // 머리글
@@ -118,14 +118,14 @@ export async function buildCollage(items: CollageItem[], siteLabel: string): Pro
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = ORANGE;
   ctx.font = `700 30px ${FONT}`;
-  ctx.fillText("2026 YEAR-END · 영화방랑자", PAD, PAD + 34);
+  ctx.fillText("2026년 개봉작 연말정산 · 영화방랑자", PAD, PAD + 34);
   ctx.fillStyle = "#ffffff";
   ctx.font = `800 72px ${FONT}`;
-  ctx.fillText(`올해 본 영화 ${sorted.length}편`, PAD, PAD + 120);
+  ctx.fillText(`올해 본 개봉작 ${sorted.length}편`, PAD, PAD + 120);
   ctx.fillStyle = "#9ca3af";
   ctx.font = `500 30px ${FONT}`;
   const avg = rated.length ? rated.reduce((s, i) => s + (i.score ?? 0), 0) / rated.length : 0;
-  ctx.fillText(rated.length ? `평균 별점 ★ ${avg.toFixed(1)} · 별점 매긴 영화 ${rated.length}편` : "", PAD, PAD + 170);
+  ctx.fillText(rated.length ? `평균 평점 ★ ${avg.toFixed(1)} · 평점 매긴 작품 ${rated.length}편` : "", PAD, PAD + 170);
 
   const images = await loadPosters(sorted, cell);
 
