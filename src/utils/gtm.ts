@@ -81,6 +81,14 @@ export const GTM_EVENTS = {
   // 배너 인디케이터 클릭
   BANNER_INDICATOR_CLICKED: 'banner_indicator_clicked',
 
+  // 2026 연말 결산 투표
+  YEAR_END_MOVIE_SEEN: 'year_end_movie_seen',
+  YEAR_END_VOTE_SUBMITTED: 'year_end_vote_submitted',
+  YEAR_END_RANKING_VIEWED: 'year_end_ranking_viewed',
+  YEAR_END_SHARED: 'year_end_shared',
+  YEAR_END_IMAGE_SAVED: 'year_end_image_saved',
+  YEAR_END_SORT_CHANGED: 'year_end_sort_changed',
+
   // 찜 목록 캘린더 관련
   CALENDAR_MONTH_CHANGED: 'calendar_month_changed',
   CALENDAR_DATE_CLICKED: 'calendar_date_clicked',
@@ -534,4 +542,46 @@ export const trackAppError = (message: string, componentStack?: string) => {
  */
 export const trackApiLoadFailed = (endpoint: string, reason: string) => {
   trackEvent(GTM_EVENTS.API_LOAD_FAILED, { endpoint, reason });
+};
+
+/**
+ * 연말 결산: '봤어요' 표시
+ */
+export const trackYearEndMovieSeen = (movieTitle: string) => {
+  trackEvent(GTM_EVENTS.YEAR_END_MOVIE_SEEN, { movie_title: movieTitle });
+};
+
+/**
+ * 연말 결산: 투표 제출 (rated_count = 점수 매긴 영화 수, is_first = 이 기기의 첫 제출 여부)
+ */
+export const trackYearEndVoteSubmitted = (ratedCount: number, isFirst: boolean) => {
+  trackEvent(GTM_EVENTS.YEAR_END_VOTE_SUBMITTED, { rated_count: ratedCount, is_first: isFirst });
+};
+
+/**
+ * 연말 결산: 실시간 순위 열람 (from = after_submit | tab | submit_bar)
+ */
+export const trackYearEndRankingViewed = (from: string) => {
+  trackEvent(GTM_EVENTS.YEAR_END_RANKING_VIEWED, { from });
+};
+
+/**
+ * 연말 결산: 공유 버튼
+ */
+export const trackYearEndShared = () => {
+  trackEvent(GTM_EVENTS.YEAR_END_SHARED);
+};
+
+/**
+ * 연말 결산: 후보 정렬 변경 (sort = random | title | audience)
+ */
+export const trackYearEndSortChanged = (sort: string) => {
+  trackEvent(GTM_EVENTS.YEAR_END_SORT_CHANGED, { sort });
+};
+
+/**
+ * 연말 결산: 포스터 모음 이미지 저장 (method = share | download)
+ */
+export const trackYearEndImageSaved = (method: string, movieCount: number) => {
+  trackEvent(GTM_EVENTS.YEAR_END_IMAGE_SAVED, { method, movie_count: movieCount });
 };

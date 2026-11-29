@@ -35,6 +35,13 @@ const EVENT_LABELS: Record<string, string> = {
   quiz_banner_clicked: "퀴즈 배너 클릭",
   banner_indicator_clicked: "배너 인디케이터",
 
+  year_end_movie_seen: "연말 결산 봤어요",
+  year_end_vote_submitted: "연말 결산 투표 제출",
+  year_end_ranking_viewed: "연말 결산 순위 열람",
+  year_end_shared: "연말 결산 공유",
+  year_end_image_saved: "연말 결산 이미지 저장",
+  year_end_sort_changed: "연말 결산 정렬 변경",
+
   event_list_item_clicked: "기획전 목록 클릭",
   event_movie_clicked: "기획전 영화 클릭",
 
