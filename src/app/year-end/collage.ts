@@ -50,7 +50,6 @@ const THEME = {
   title: "#fafafa",
   titleAccent: "#fb923c",
   sub: "#d4d4d4",
-  foot: "#737373",
 };
 
 const WIDTH = 1080;
@@ -58,7 +57,8 @@ const MARGIN = 72;
 const INSET = 12;
 const LINE = 3.5;
 const TOP = 120;
-const BOTTOM = 300;
+/** 하단 로고 + "올해 본 개봉작 N편 · 평균 ★" 한 줄이 들어가는 높이 */
+const BOTTOM = 270;
 const HERO_MAX = 24;
 const HERO_WHEN_MANY = 16;
 /** iOS Safari canvas 최대 면적(약 16.7M px) 아래로 유지 */
@@ -192,7 +192,7 @@ function restColumns(count: number, frameW: number, heroH: number): number {
   return cols;
 }
 
-export async function buildCollage(items: CollageItem[], siteLabel: string, fonts: CollageFonts): Promise<Blob> {
+export async function buildCollage(items: CollageItem[], fonts: CollageFonts): Promise<Blob> {
   const n = items.length;
   const rand = mulberry32(hashString(items.map((i) => i.title).join("|")));
 
@@ -367,9 +367,6 @@ export async function buildCollage(items: CollageItem[], siteLabel: string, font
   ctx.fillStyle = THEME.sub;
   ctx.font = `600 28px ${KR}`;
   ctx.fillText(`올해 본 개봉작 ${n}편${rated.length ? ` · 평균 ★ ${avg.toFixed(1)}` : ""}`, WIDTH / 2, ty + 62);
-  ctx.fillStyle = THEME.foot;
-  ctx.font = `500 22px ${KR}`;
-  ctx.fillText(siteLabel, WIDTH / 2, ty + 104);
   ctx.textAlign = "left";
 
   return new Promise((resolve, reject) =>

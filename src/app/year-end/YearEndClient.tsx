@@ -897,7 +897,7 @@ function ResultView({
     setImageUrl(null);
     setFailed(false);
     loadCollageFonts()
-      .then((fonts) => buildCollage(items, `${window.location.host}/year-end`, fonts))
+      .then((fonts) => buildCollage(items, fonts))
       .then((b) => {
         if (cancelled) return;
         url = URL.createObjectURL(b);
@@ -980,9 +980,8 @@ function ResultView({
 
   return (
     <section className="pt-6">
-      <h1 className="text-xl font-bold text-white">올해 본 개봉작 {items.length}편</h1>
+      <h1 className="text-[26px] font-extrabold leading-tight text-white">올해 본 개봉작 {items.length}편</h1>
       <SeenComparison seenCount={items.length} />
-      <p className="mt-1 text-[13px] text-neutral-400">평점을 매긴 작품은 순위에 반영됐어요.</p>
 
       <div className="mt-4 overflow-hidden rounded-lg bg-neutral-950">
         {imageUrl ? (
@@ -1028,12 +1027,15 @@ const formatRatio = (r: number) => String(Math.round(r * 10) / 10);
 /**
  * 결과 화면 제목 아래 두 줄.
  * 1) 평균 초과일 때만: "참여자 평균 5.6편보다 2.1배 더 보셨어요 · 상위 3%"
- *    (평균의 1.2배 미만이면 "조금 더", 상위 %는 50% 이내일 때만)
+ *    (평균의 1.2배 미만이면 "조금 더", 상위 %는 항상 붙인다)
  * 2) 랜덤 문구 한 줄 (seenMessages.ts) — 평균 초과/이하/알 수 없음에 따라 후보가 다르다.
  *
  * 통계 응답을 받은 뒤에 그룹을 정한다(도중에 문구가 바뀌지 않게).
  * 참여자 30명 미만이거나 조회에 실패하면 비교 줄 없이 공통 문구만.
  */
+/** 비교 줄과 랜덤 문구 줄이 같은 모양으로 보이도록 공유하는 글자 스타일 */
+const SEEN_LINE_CLASS = "break-keep text-[15px] leading-snug text-neutral-200";
+
 function SeenComparison({ seenCount }: { seenCount: number }) {
   const [stats, setStats] = useState<YearEndSeenStats | null>(null);
   const [settled, setSettled] = useState(false);
@@ -1065,7 +1067,7 @@ function SeenComparison({ seenCount }: { seenCount: number }) {
   if (usable && group === "above") {
     const avg = <b className="font-bold text-white">{stats.average}편</b>;
     const ratio = seenCount / stats.average;
-    const top = stats.topPercent <= 50 && (
+    const top = (
       <>
         {" · "}상위 <b className="font-bold text-orange-400">{stats.topPercent}%</b>
       </>
@@ -1084,9 +1086,9 @@ function SeenComparison({ seenCount }: { seenCount: number }) {
 
   return (
     <>
-      {comparison && <p className="mt-1.5 break-keep text-[14px] leading-snug text-neutral-300">{comparison}</p>}
+      {comparison && <p className={`mt-2 ${SEEN_LINE_CLASS}`}>{comparison}</p>}
       {/* 응답 전에도 한 줄 높이를 잡아 두어 문구가 뜰 때 아래 내용이 밀리지 않게 한다 */}
-      <p className="mt-1.5 min-h-[1.375rem] break-keep text-[15px] leading-snug text-neutral-100">{message}</p>
+      <p className={`${comparison ? "mt-1" : "mt-2"} min-h-[1.375rem] ${SEEN_LINE_CLASS}`}>{message}</p>
     </>
   );
 }
