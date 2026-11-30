@@ -4,6 +4,11 @@
  */
 import candidatesJson from "@/data/yearEnd2026Candidates.json";
 
+import type { YearEndStatus } from "./yearEndPeriod";
+
+export { YEAR_END_START, YEAR_END_END, getYearEndStatus } from "./yearEndPeriod";
+export type { YearEndStatus } from "./yearEndPeriod";
+
 export interface YearEndCandidate {
   /** KOBIS movieCd(8자리) */
   id: string;
@@ -38,23 +43,11 @@ export interface YearEndRanking {
   updatedAt: string;
 }
 
-export type YearEndStatus = "upcoming" | "open" | "closed";
-
-/** 투표 기간: 2026-12-01 00:00 ~ 2026-12-31 23:59:59 (KST) */
-export const YEAR_END_START = new Date("2026-12-01T00:00:00+09:00");
-export const YEAR_END_END = new Date("2027-01-01T00:00:00+09:00");
-
 export const MIN_SCORE = 1;
 export const MAX_SCORE = 5;
 
 export const YEAR_END_CANDIDATES = candidatesJson as YearEndCandidate[];
 const CANDIDATE_IDS = new Set(YEAR_END_CANDIDATES.map((c) => c.id));
-
-export function getYearEndStatus(now: Date = new Date()): YearEndStatus {
-  if (now < YEAR_END_START) return "upcoming";
-  if (now >= YEAR_END_END) return "closed";
-  return "open";
-}
 
 export type Ratings = Record<string, number>;
 

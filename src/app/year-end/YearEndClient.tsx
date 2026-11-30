@@ -24,6 +24,8 @@ import {
   trackYearEndVoteSubmitted,
 } from "@/utils/gtm";
 
+import { YEAR_END_STATE_KEY } from "@/lib/yearEndPeriod";
+
 import { buildCollage } from "./collage";
 
 // 결과 이미지(2026 moviebox) canvas용 폰트 — next/font로 자체 호스팅해 외부 요청 없이 쓴다.
@@ -70,7 +72,7 @@ const viewFromStep = (step: string | null): View =>
 const urlFor = (view: View) => (view === "intro" ? "/year-end" : `/year-end?step=${view}`);
 
 // v2: 별점을 10점 → 5점으로 바꾸면서 키를 올림 (이전 테스트 데이터와 섞이지 않게)
-const STATE_KEY = "yearEnd2026:state:v2";
+const STATE_KEY = YEAR_END_STATE_KEY;
 const DEVICE_KEY = "yearEnd2026:deviceId";
 const SEED_KEY = "yearEnd2026:shuffleSeed";
 const SORT_KEY = "yearEnd2026:sort";
@@ -443,19 +445,31 @@ export default function YearEndClient() {
   );
 }
 
+const INTRO_IMAGE_MASK =
+  "linear-gradient(to right, transparent, #000 12%, #000 88%, transparent), " +
+  "linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent)";
+
 function IntroView({ onStart }: { onStart: () => void }) {
   return (
     <section className="pt-8 pb-6 text-center">
       <h1 className="text-[26px] font-extrabold leading-tight text-white">2026년 개봉작 연말정산</h1>
-      {/* 이미지 배경(#171717)과 페이지 배경이 압축 차이로 미세하게 달라 가장자리를 흐려 경계를 없앤다 */}
+      {/* 이미지 배경(#0B0B0C)이 페이지 배경(#171717)보다 어두워 네 변을 흐려 경계를 없앤다 */}
       <div
-        className="relative mx-auto mt-2 w-full max-w-[340px] aspect-square"
+        className="relative mx-auto mt-4 mb-4 w-full max-w-[340px] aspect-[4/5]"
         style={{
-          maskImage: "radial-gradient(closest-side, #000 88%, transparent 100%)",
-          WebkitMaskImage: "radial-gradient(closest-side, #000 88%, transparent 100%)",
+          maskImage: INTRO_IMAGE_MASK,
+          WebkitMaskImage: INTRO_IMAGE_MASK,
+          maskComposite: "intersect",
+          WebkitMaskComposite: "source-in",
         }}
       >
-        <Image src="/images/year-end-2026.webp" alt="팝콘과 영화표를 든 문어" fill priority sizes="340px" />
+        <Image
+          src="/images/year-end-2026-intro.webp"
+          alt="2026년 영화 포스터 폴라로이드로 쌓은 트리, 2026 movie wrap from 영화방랑자"
+          fill
+          priority
+          sizes="340px"
+        />
       </div>
       <p className="text-[15px] leading-relaxed text-neutral-200">
         2026년 개봉작 중에 몇 작품이나 관람하셨나요?

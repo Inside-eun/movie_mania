@@ -70,3 +70,8 @@ html {
 html[data-native="true"] [data-hide-in-app] {
   display: none !important;
 }
+
+/* 반대로 앱에서만 보여줄 요소. 웹에서는 첫 페인트부터 숨긴다. */
+html:not([data-native="true"]) [data-show-in-app-only] {
+  display: none !important;
+}

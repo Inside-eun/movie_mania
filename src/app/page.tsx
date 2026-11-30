@@ -19,6 +19,7 @@ import {
   useMovieSchedules,
   useWishlist,
 } from '@/hooks';
+import { getYearEndStatus } from '@/lib/yearEndPeriod';
 import { MovieSchedule } from '@/types';
 import { addDaysToDateString, getLocalDateString } from '@/utils/date';
 
@@ -29,6 +30,8 @@ import MovieBanner from '../components/MovieBanner';
 import MovieFilter from '../components/MovieFilter';
 import MovieGrid from '../components/MovieGrid';
 import SplashScreen from '../components/SplashScreen';
+import YearEndBanner from '../components/YearEndBanner';
+import YearEndModal from '../components/YearEndModal';
 
 const WishlistView = dynamic(() => import("../components/WishlistView"), { loading: () => null });
 const SettingsView = dynamic(() => import("../components/SettingsView"), { loading: () => null });
@@ -196,8 +199,13 @@ export default function Home() {
     <>
       <SplashScreen visible={isInitialLoading} />
 
-      {/* 웹 전용 앱 출시 안내 모달. 스플래시가 걷힌 뒤에 띄운다. */}
-      <AppDownloadModal ready={!isInitialLoading} />
+      {/* 스플래시가 걷힌 뒤에 띄우는 안내 팝업.
+          연말정산 투표가 끝나기 전(~12/31)엔 이벤트 안내(웹·앱), 이후엔 웹 전용 앱 출시 안내로 돌아간다. */}
+      {getYearEndStatus() !== "closed" ? (
+        <YearEndModal ready={!isInitialLoading} />
+      ) : (
+        <AppDownloadModal ready={!isInitialLoading} />
+      )}
 
       <Header
         isHomeView={isHomeView}
@@ -221,6 +229,15 @@ export default function Home() {
       {isHomeView && !isNativeApp && (
         <div data-hide-in-app className="sm:container sm:mx-auto sm:max-w-4xl sm:px-4">
           <MovieBanner onEventClick={goToEventDetail} />
+        </div>
+      )}
+
+      {/* 앱에는 기획전 캐러셀이 없으므로 연말정산 배너만 단독으로 띄운다(~12/31).
+          useIsNativeApp은 마운트 후에야 true가 되므로 렌더 조건으로 쓰지 않고,
+          data-show-in-app-only + globals.css로 웹에서만 가린다(앱 첫 페인트부터 보이게). */}
+      {isHomeView && getYearEndStatus() !== "closed" && (
+        <div data-show-in-app-only className="sm:container sm:mx-auto sm:max-w-4xl sm:px-4">
+          <YearEndBanner />
         </div>
       )}
 

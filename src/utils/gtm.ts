@@ -88,6 +88,9 @@ export const GTM_EVENTS = {
   YEAR_END_SHARED: 'year_end_shared',
   YEAR_END_IMAGE_SAVED: 'year_end_image_saved',
   YEAR_END_SORT_CHANGED: 'year_end_sort_changed',
+  YEAR_END_BANNER_CLICKED: 'year_end_banner_clicked',
+  YEAR_END_MODAL_CLICKED: 'year_end_modal_clicked',
+  YEAR_END_MODAL_DISMISSED: 'year_end_modal_dismissed',
 
   // 찜 목록 캘린더 관련
   CALENDAR_MONTH_CHANGED: 'calendar_month_changed',
@@ -584,4 +587,22 @@ export const trackYearEndSortChanged = (sort: string) => {
  */
 export const trackYearEndImageSaved = (method: string, movieCount: number) => {
   trackEvent(GTM_EVENTS.YEAR_END_IMAGE_SAVED, { method, movie_count: movieCount });
+};
+
+/**
+ * 연말 결산: 홈 배너 클릭
+ */
+export const trackYearEndBannerClicked = () => {
+  trackEvent(GTM_EVENTS.YEAR_END_BANNER_CLICKED);
+};
+
+/**
+ * 연말 결산: 홈 안내 팝업 - '투표하러 가기' 클릭 / 닫기
+ */
+export const trackYearEndModalClicked = () => {
+  trackEvent(GTM_EVENTS.YEAR_END_MODAL_CLICKED);
+};
+
+export const trackYearEndModalDismissed = () => {
+  trackEvent(GTM_EVENTS.YEAR_END_MODAL_DISMISSED);
 };
