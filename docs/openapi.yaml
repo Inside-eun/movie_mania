@@ -582,7 +582,9 @@ paths:
       summary: Live 2026 year-end ranking
       description: >-
         `dynamic = 'force-dynamic'`, `Cache-Control: public, s-maxage=10, stale-while-revalidate=30`.
-        Sorted by total score, then average, then voter count. Movies nobody scored are omitted.
+        Sorted by Bayesian weighted rating (IMDb style): `weighted = v/(v+m)·R + m/(v+m)·C`, where R is the
+        movie's mean, v its voter count, C the mean of all ratings and m the median voter count of rated
+        movies (minimum 3). Ties fall back to voter count, then mean. Movies nobody scored are omitted.
         The UI only shows it after the viewer has voted (or after voting closes); the endpoint itself is public.
       responses:
         "200":
@@ -610,6 +612,7 @@ paths:
                             totalScore: { type: integer }
                             voters: { type: integer }
                             average: { type: number, description: Average star rating (1–5), rounded to one decimal }
+                            weighted: { type: number, description: Bayesian weighted rating used for ordering, rounded to two decimals }
         "500":
           description: Failed to read the ranking.
           content:

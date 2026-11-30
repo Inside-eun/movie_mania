@@ -33,7 +33,10 @@ export interface YearEndRankingItem {
   posterUrl: string | null;
   totalScore: number;
   voters: number;
+  /** 단순 평균 별점 (소수 첫째 자리) — 화면 표시용 */
   average: number;
+  /** 가중 평균(베이지안) 별점 (소수 둘째 자리) — 순위 기준 */
+  weighted: number;
 }
 
 /** 결과 화면의 "다른 참여자와 비교" 수치 */

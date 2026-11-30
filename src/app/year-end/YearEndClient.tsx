@@ -41,7 +41,10 @@ import {
 } from '@/utils/gtm';
 
 import { buildCollage } from './collage';
-import { pickSeenMessage, type SeenGroup } from './seenMessages';
+import {
+  pickSeenMessage,
+  type SeenGroup,
+} from './seenMessages';
 
 // 결과 이미지(2026 moviebox) canvas용 폰트 — next/font로 자체 호스팅해 외부 요청 없이 쓴다.
 const serifFont = DM_Serif_Display({ weight: "400", style: ["normal", "italic"], subsets: ["latin"], display: "block" });
@@ -79,15 +82,15 @@ interface SavedState {
 /**
  * 화면 단계. URL(?step=)에 담아 히스토리 항목을 만든다.
  * → 앱(WKWebView)의 네이티브 스와이프 뒤로가기와 브라우저 뒤로가기가 단계별로 동작한다.
- * 단계는 list(인트로 + 투표 목록) → result → ranking 한 방향으로만 깊어진다.
- * 예전 ?step=intro / ?step=list 링크는 모두 첫 화면(list)으로 연다.
+ * 단계는 home(인트로 + 실시간 순위) → vote(투표 목록) → result(내 결과) 한 방향으로만 깊어진다.
+ * 예전 링크 호환: ?step=list → vote, ?step=intro / ?step=ranking → home.
  */
-type View = "list" | "result" | "ranking";
-const VIEW_DEPTH: Record<View, number> = { list: 0, result: 1, ranking: 2 };
-const PARENT: Record<View, View> = { list: "list", result: "list", ranking: "result" };
+type View = "home" | "vote" | "result";
+const VIEW_DEPTH: Record<View, number> = { home: 0, vote: 1, result: 2 };
+const PARENT: Record<View, View> = { home: "home", vote: "home", result: "vote" };
 const viewFromStep = (step: string | null): View =>
-  step === "result" || step === "ranking" ? step : "list";
-const urlFor = (view: View) => (view === "list" ? "/year-end" : `/year-end?step=${view}`);
+  step === "vote" || step === "list" ? "vote" : step === "result" ? "result" : "home";
+const urlFor = (view: View) => (view === "home" ? "/year-end" : `/year-end?step=${view}`);
 
 // v2: 별점을 10점 → 5점으로 바꾸면서 키를 올림 (이전 테스트 데이터와 섞이지 않게)
 const STATE_KEY = YEAR_END_STATE_KEY;
@@ -241,10 +244,10 @@ export default function YearEndClient() {
   const viewRef = useRef(view);
   viewRef.current = view;
   useEffect(() => {
-    if (view !== "list") return;
+    if (view !== "vote") return;
     const onScroll = () => {
       // 결과 화면으로 바뀌며 생긴 스크롤 이벤트는 리스너가 떼어지기 전에 와도 무시한다
-      if (viewRef.current === "list") listScrollY.current = window.scrollY;
+      if (viewRef.current === "vote") listScrollY.current = window.scrollY;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -254,7 +257,7 @@ export default function YearEndClient() {
   useEffect(() => {
     if (prevView.current === view) return;
     prevView.current = view;
-    const y = view === "list" ? listScrollY.current : 0;
+    const y = view === "vote" ? listScrollY.current : 0;
     requestAnimationFrame(() => window.scrollTo({ top: y }));
   }, [view]);
 
@@ -278,7 +281,7 @@ export default function YearEndClient() {
 
   // 순위 화면에서는 15초마다 갱신
   useEffect(() => {
-    if (view !== "ranking") return;
+    if (view !== "home") return;
     fetchRanking();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") fetchRanking();
@@ -393,12 +396,12 @@ export default function YearEndClient() {
   return (
     <div
       className={`min-h-screen bg-neutral-900 text-neutral-100 ${
-        view === "list" ? "pb-[calc(7.5rem_+_env(safe-area-inset-bottom))]" : "pb-[calc(3rem_+_env(safe-area-inset-bottom))]"
+        view === "result" ? "pb-[calc(3rem_+_env(safe-area-inset-bottom))]" : "pb-[calc(7.5rem_+_env(safe-area-inset-bottom))]"
       }`}
     >
       <header className="sticky top-0 z-40 bg-neutral-900/95 backdrop-blur border-b border-white/5 pt-[env(safe-area-inset-top)]">
         <div className="relative container mx-auto max-w-2xl h-12 flex items-center justify-center px-4">
-          {view !== "list" && (
+          {view !== "home" && (
             <button
               onClick={() => goTo(PARENT[view])}
               aria-label="이전 단계"
@@ -416,12 +419,18 @@ export default function YearEndClient() {
       </header>
 
       <main className="container mx-auto max-w-2xl px-4">
-        {view === "list" && (
+        {view === "home" && (
           <>
             <IntroView />
+            <RankingView ranking={ranking} error={rankingError} myRatings={state.submitted} />
+          </>
+        )}
 
-            <div className="border-t border-white/5 pt-6 pb-4">
-              <h2 className="text-xl font-bold text-white">2026년 개봉작 {YEAR_END_CANDIDATES.length}편</h2>
+        {view === "vote" && (
+          <>
+            <div className="pt-6 pb-4">
+              <h1 className="text-xl font-bold text-white">2026년 개봉작 {YEAR_END_CANDIDATES.length}편</h1>
+              <p className="mt-1 text-[13px] text-neutral-400">본 작품을 체크하고 평점을 매겨주세요.</p>
               <div className="mt-1.5 flex items-center justify-end gap-3 text-[13px] text-neutral-400">
                 <button
                   onClick={cycleSort}
@@ -467,22 +476,20 @@ export default function YearEndClient() {
         {view === "result" && (
           <ResultView
             picks={state.picks}
-            onBackToList={() => goTo("list")}
+            onBackToList={() => goTo("vote")}
             onShowRanking={() => {
               trackYearEndRankingViewed("result");
-              goTo("ranking");
+              goTo("home");
             }}
           />
         )}
-
-        {view === "ranking" && <RankingView ranking={ranking} error={rankingError} myRatings={state.submitted} />}
       </main>
 
-      {(view === "list" || view === "ranking") && (
-        <ScrollButtons bottomOffset={view === "list" ? "6.5rem" : "1.5rem"} />
-      )}
+      {view !== "result" && <ScrollButtons bottomOffset="6.5rem" />}
 
-      {view === "list" && (
+      {view === "home" && <VoteCtaBar onVote={() => goTo("vote")} />}
+
+      {view === "vote" && (
         <SubmitBar
           seenCount={seenCount}
           error={error}
@@ -558,10 +565,8 @@ function IntroView() {
       <p className="text-[15px] leading-relaxed text-neutral-200">
         2026년 개봉작 중에 몇 작품이나 관람하셨나요?
         <br />
-        본 작품을 체크하고 평점을 매겨주세요!
-        <br />
-        12월 31일 최고의 개봉작이 선정됩니다!
-      </p>
+        올해 최고의 영화를 뽑아주세요
+        </p>
       <p className="mt-4 text-[13px] text-neutral-500">이벤트 기간 · 12월 1일 ~ 12월 31일</p>
     </section>
   );
@@ -741,6 +746,22 @@ function ScrollButtons({ bottomOffset }: { bottomOffset: string }) {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
+    </div>
+  );
+}
+
+/** 첫 화면 하단 고정: 투표 화면으로 */
+function VoteCtaBar({ onVote }: { onVote: () => void }) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/5 bg-neutral-900/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
+      <div className="container mx-auto max-w-2xl px-4 py-3">
+        <button
+          onClick={onVote}
+          className="h-12 w-full rounded-lg bg-orange-500 text-[15px] font-bold text-black active:bg-orange-600"
+        >
+          나도 투표하기
+        </button>
+      </div>
     </div>
   );
 }
@@ -1093,6 +1114,9 @@ function SeenComparison({ seenCount }: { seenCount: number }) {
   );
 }
 
+/** 순위는 처음에 30위까지, '더보기'마다 30개씩 더 펼친다 */
+const RANKING_PAGE = 30;
+
 function RankingView({
   ranking,
   error,
@@ -1102,10 +1126,14 @@ function RankingView({
   error: boolean;
   myRatings: Ratings | null;
 }) {
+  const [shown, setShown] = useState(RANKING_PAGE);
+  const items = ranking?.ranking ?? [];
+  const remaining = items.length - shown;
+
   return (
-    <section>
+    <section className="border-t border-white/5">
       <div className="pt-6 pb-3">
-        <h1 className="text-xl font-bold text-white">실시간 순위</h1>
+        <h2 className="text-xl font-bold text-white">실시간 순위</h2>
         {ranking && (
           <p className="mt-1 text-[13px] text-neutral-400">
             {ranking.totalVoters.toLocaleString()}명 참여 ·{" "}
@@ -1114,6 +1142,9 @@ function RankingView({
               : `${new Date(ranking.updatedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} 기준`}
           </p>
         )}
+        <p className="mt-0.5 break-keep text-xs text-neutral-500">
+          평가한 사람이 적은 영화는 전체 평균 쪽으로 보정해 순위를 매겨요.
+        </p>
       </div>
 
       {!ranking ? (
@@ -1123,33 +1154,45 @@ function RankingView({
       ) : ranking.ranking.length === 0 ? (
         <p className="py-16 text-center text-sm text-neutral-500">아직 집계된 평점이 없어요.</p>
       ) : (
-        <ol>
-          {ranking.ranking.map((item, i) => {
-            const rank = i + 1;
-            const mine = myRatings?.[item.id];
-            const top = rank <= 3;
-            return (
-              <li key={item.id} className="flex items-center gap-3 py-3 border-b border-white/5">
-                <span className={`w-6 flex-shrink-0 text-center font-bold tabular-nums ${top ? "text-lg text-orange-400" : "text-sm text-neutral-500"}`}>
-                  {rank}
-                </span>
-                <div className={`relative flex-shrink-0 overflow-hidden rounded bg-neutral-800 aspect-[2/3] ${top ? "w-14" : "w-10"}`}>
-                  <PosterImage src={item.posterUrl} alt="" sizes="56px" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className={`truncate ${top ? "text-[15px] font-bold text-white" : "text-sm font-medium text-neutral-200"}`}>{item.title}</p>
-                  <p className="mt-0.5 text-xs text-neutral-500">
-                    평균 <span className="text-orange-400">★ {item.average.toFixed(1)}</span> · {item.voters}명 · 총점{" "}
-                    {item.totalScore.toLocaleString()}
-                  </p>
-                </div>
-                {typeof mine === "number" && (
-                  <span className="flex-shrink-0 text-sm font-bold text-orange-400">내 별점 {mine}</span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+        <>
+          <ol>
+            {items.slice(0, shown).map((item, i) => {
+              const rank = i + 1;
+              const mine = myRatings?.[item.id];
+              const top = rank <= 3;
+              return (
+                <li key={item.id} className="flex items-center gap-3 py-3 border-b border-white/5">
+                  <span className={`w-6 flex-shrink-0 text-center font-bold tabular-nums ${top ? "text-lg text-orange-400" : "text-sm text-neutral-500"}`}>
+                    {rank}
+                  </span>
+                  <div className={`relative flex-shrink-0 overflow-hidden rounded bg-neutral-800 aspect-[2/3] ${top ? "w-14" : "w-10"}`}>
+                    <PosterImage src={item.posterUrl} alt="" sizes="56px" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className={`truncate ${top ? "text-[15px] font-bold text-white" : "text-sm font-medium text-neutral-200"}`}>{item.title}</p>
+                    <p className="mt-0.5 text-xs text-neutral-500">
+                      평균 <span className="text-orange-400">★ {item.average.toFixed(1)}</span> · {item.voters.toLocaleString()}명
+                    </p>
+                  </div>
+                  {typeof mine === "number" && (
+                    <span className="flex-shrink-0 text-sm font-bold text-orange-400">내 별점 {mine}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {remaining > 0 && (
+            <button
+              onClick={() => setShown((n) => n + RANKING_PAGE)}
+              className="mt-4 flex w-full items-center justify-center gap-1 rounded-lg bg-neutral-800 py-3 text-sm text-neutral-200 active:bg-neutral-700"
+            >
+              더보기 <span className="text-neutral-500">({remaining.toLocaleString()}개 더)</span>
+              <svg className="h-4 w-4 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+          )}
+        </>
       )}
     </section>
   );

@@ -131,7 +131,17 @@ export async function submitBallot(
 
 const toNum = (v: unknown) => Number(v ?? 0) || 0;
 
-/** 실시간 순위. 총점 → 평균 → 참여 수 순으로 정렬, 한 명도 점수를 안 준 영화는 뺀다. */
+/** 가중 평균의 기준 인원(m) 최솟값 */
+const MIN_PRIOR_VOTES = 3;
+
+/**
+ * 실시간 순위. 가중 평균(베이지안 평균, IMDb 방식) 순.
+ *   weighted = (v / (v + m)) × R + (m / (v + m)) × C
+ *   R: 그 영화 평균, v: 그 영화에 별점 준 기기 수, C: 전체 별점 평균,
+ *   m: 별점 받은 영화들의 평가 인원 중앙값(최소 3)
+ * → 평가 인원이 적을수록 전체 평균 쪽으로 당겨져 1~2명의 몰표로 1위가 되지 않는다.
+ * 동점이면 평가 인원 → 단순 평균 순. 한 명도 점수를 안 준 영화는 뺀다.
+ */
 export async function getRanking(now: Date = new Date()): Promise<YearEndRanking> {
   const redis = getRedis();
   const [sums, counts, totalVoters] = await Promise.all([
@@ -140,20 +150,32 @@ export async function getRanking(now: Date = new Date()): Promise<YearEndRanking
     redis.hlen(KEYS.ballots),
   ]);
 
-  const ranking = YEAR_END_CANDIDATES.map((c) => {
-    const totalScore = toNum(sums?.[c.id]);
-    const voters = toNum(counts?.[c.id]);
-    return {
-      id: c.id,
-      title: c.title,
-      posterUrl: c.posterUrl,
-      totalScore,
-      voters,
-      average: voters ? Math.round((totalScore / voters) * 10) / 10 : 0,
-    };
-  })
-    .filter((r) => r.voters > 0)
-    .sort((a, b) => b.totalScore - a.totalScore || b.average - a.average || b.voters - a.voters);
+  const rated = YEAR_END_CANDIDATES.map((c) => ({
+    c,
+    totalScore: toNum(sums?.[c.id]),
+    voters: toNum(counts?.[c.id]),
+  })).filter((r) => r.voters > 0);
+
+  const allScore = rated.reduce((a, r) => a + r.totalScore, 0);
+  const allVotes = rated.reduce((a, r) => a + r.voters, 0);
+  const globalMean = allVotes ? allScore / allVotes : 0;
+  const prior = Math.max(MIN_PRIOR_VOTES, median(rated.map((r) => r.voters)));
+
+  const ranking = rated
+    .map(({ c, totalScore, voters }) => {
+      const mean = totalScore / voters;
+      const weighted = (voters / (voters + prior)) * mean + (prior / (voters + prior)) * globalMean;
+      return {
+        id: c.id,
+        title: c.title,
+        posterUrl: c.posterUrl,
+        totalScore,
+        voters,
+        average: Math.round(mean * 10) / 10,
+        weighted: Math.round(weighted * 100) / 100,
+      };
+    })
+    .sort((a, b) => b.weighted - a.weighted || b.voters - a.voters || b.average - a.average);
 
   return {
     status: getYearEndStatus(now),
@@ -161,6 +183,13 @@ export async function getRanking(now: Date = new Date()): Promise<YearEndRanking
     ranking,
     updatedAt: now.toISOString(),
   };
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 /** 본 편수 비교: 참여자 수, 평균, seenCount가 상위 몇 %인지. */
