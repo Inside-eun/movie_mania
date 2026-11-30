@@ -36,6 +36,19 @@ export interface YearEndRankingItem {
   average: number;
 }
 
+/** 결과 화면의 "다른 참여자와 비교" 수치 */
+export interface YearEndSeenStats {
+  /** 본 편수를 제출한 기기 수 */
+  participants: number;
+  /** 참여자 평균 본 편수 (소수 첫째 자리) */
+  average: number;
+  /** 요청한 편수가 상위 몇 %인지 (1~100) */
+  topPercent: number;
+}
+
+/** 참여자가 이보다 적으면 비교 수치를 보여 주지 않는다 (초반 소수 표본 왜곡 방지) */
+export const SEEN_STATS_MIN_PARTICIPANTS = 30;
+
 export interface YearEndRanking {
   status: YearEndStatus;
   totalVoters: number;
@@ -56,8 +69,8 @@ export function validateRatings(input: unknown): { ratings: Ratings } | { error:
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { error: "ratings는 { 영화ID: 점수 } 형태여야 합니다." };
   }
+  // 별점 없이 '봤어요'만 체크한 제출도 받는다 (본 편수 집계용). 빈 객체 허용.
   const entries = Object.entries(input as Record<string, unknown>);
-  if (entries.length === 0) return { error: "점수를 매긴 영화가 없습니다." };
   if (entries.length > CANDIDATE_IDS.size) return { error: "후보 수보다 많은 점수가 들어왔습니다." };
 
   const ratings: Ratings = {};
@@ -69,6 +82,21 @@ export function validateRatings(input: unknown): { ratings: Ratings } | { error:
     ratings[id] = score;
   }
   return { ratings };
+}
+
+/**
+ * 본 편수 검증. 예전 클라이언트처럼 값이 없으면 별점 수로 본다.
+ * 별점 매긴 수보다 작거나, 후보 수보다 크거나, 0이면 거부.
+ */
+export function validateSeenCount(input: unknown, ratedCount: number): { seenCount: number } | { error: string } {
+  const seenCount = input === undefined ? ratedCount : input;
+  if (typeof seenCount !== "number" || !Number.isInteger(seenCount)) {
+    return { error: "seenCount는 정수여야 합니다." };
+  }
+  if (seenCount < 1) return { error: "체크한 영화가 없습니다." };
+  if (seenCount < ratedCount) return { error: "seenCount가 점수를 매긴 영화 수보다 작습니다." };
+  if (seenCount > CANDIDATE_IDS.size) return { error: "후보 수보다 많이 체크했습니다." };
+  return { seenCount };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

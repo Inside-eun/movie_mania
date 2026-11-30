@@ -1,20 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
-import { DM_Serif_Display, Poppins } from "next/font/google";
-import { useRouter, useSearchParams } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
-import PosterImage from "@/components/PosterImage";
-import { hapticImpact } from "@/lib/haptics";
+import {
+  DM_Serif_Display,
+  Poppins,
+} from 'next/font/google';
+import Image from 'next/image';
+import {
+  useRouter,
+  useSearchParams,
+} from 'next/navigation';
+
+import PosterImage from '@/components/PosterImage';
+import { hapticImpact } from '@/lib/haptics';
 import {
   MAX_SCORE,
   MIN_SCORE,
-  YEAR_END_CANDIDATES,
   type Ratings,
+  SEEN_STATS_MIN_PARTICIPANTS,
+  YEAR_END_CANDIDATES,
   type YearEndCandidate,
   type YearEndRanking,
-} from "@/lib/yearEnd";
+  type YearEndSeenStats,
+} from '@/lib/yearEnd';
+import { YEAR_END_STATE_KEY } from '@/lib/yearEndPeriod';
 import {
   trackYearEndImageSaved,
   trackYearEndMovieSeen,
@@ -22,11 +38,9 @@ import {
   trackYearEndShared,
   trackYearEndSortChanged,
   trackYearEndVoteSubmitted,
-} from "@/utils/gtm";
+} from '@/utils/gtm';
 
-import { YEAR_END_STATE_KEY } from "@/lib/yearEndPeriod";
-
-import { buildCollage } from "./collage";
+import { buildCollage } from './collage';
 
 // 결과 이미지(2026 moviebox) canvas용 폰트 — next/font로 자체 호스팅해 외부 요청 없이 쓴다.
 const serifFont = DM_Serif_Display({ weight: "400", style: ["normal", "italic"], subsets: ["latin"], display: "block" });
@@ -56,6 +70,8 @@ interface SavedState {
   picks: Picks;
   /** 마지막으로 서버에 제출한 별점 (변경 여부 비교용) */
   submitted: Ratings | null;
+  /** 마지막으로 서버에 제출한 본 편수 (별점 없이 체크만 한 것 포함) */
+  submittedSeen: number | null;
   submittedAt: string | null;
 }
 
@@ -84,7 +100,7 @@ type SortMode = "random" | "title" | "audience";
 const SORT_ORDER: SortMode[] = ["random", "title", "audience"];
 const SORT_LABEL: Record<SortMode, string> = { random: "랜덤순", title: "가나다순", audience: "관객순" };
 
-const EMPTY_STATE: SavedState = { picks: {}, submitted: null, submittedAt: null };
+const EMPTY_STATE: SavedState = { picks: {}, submitted: null, submittedSeen: null, submittedAt: null };
 const CANDIDATE_BY_ID = new Map(YEAR_END_CANDIDATES.map((c) => [c.id, c]));
 
 function loadState(): SavedState {
@@ -97,7 +113,12 @@ function loadState(): SavedState {
       if (!CANDIDATE_BY_ID.has(id)) continue;
       picks[id] = typeof score === "number" && score >= MIN_SCORE && score <= MAX_SCORE ? score : null;
     }
-    return { picks, submitted: parsed.submitted ?? null, submittedAt: parsed.submittedAt ?? null };
+    return {
+      picks,
+      submitted: parsed.submitted ?? null,
+      submittedSeen: typeof parsed.submittedSeen === "number" ? parsed.submittedSeen : null,
+      submittedAt: parsed.submittedAt ?? null,
+    };
   } catch {
     return EMPTY_STATE;
   }
@@ -190,6 +211,7 @@ export default function YearEndClient() {
   const [sortMode, setSortMode] = useState<SortMode>("random");
   const [seed, setSeed] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ranking, setRanking] = useState<YearEndRanking | null>(null);
@@ -239,7 +261,7 @@ export default function YearEndClient() {
   const seenCount = Object.keys(state.picks).length;
   const ratedCount = Object.keys(ratings).length;
   const hasSubmitted = state.submittedAt !== null;
-  const isDirty = !sameRatings(state.submitted, ratings);
+  const isDirty = !sameRatings(state.submitted, ratings) || state.submittedSeen !== seenCount;
 
   const fetchRanking = useCallback(async () => {
     try {
@@ -306,23 +328,43 @@ export default function YearEndClient() {
     }
   };
 
-  /** 별점 매긴 영화만 서버로 보낸다. '봤어요'만 한 영화는 내 포스터 모음에만 들어간다. */
+  /**
+   * 투표 다시하기: 체크·별점을 모두 지운다.
+   * 서버에 이미 제출한 표(submitted)는 그대로 두고, 다시 제출하면 그때 새 표로 교체된다.
+   */
+  const resetPicks = () => {
+    hapticImpact("medium");
+    setState((prev) => ({ ...prev, picks: {} }));
+    setOnlySeen(false);
+    setError(null);
+    setResetOpen(false);
+  };
+
+  /**
+   * 별점은 매긴 영화만 보내고(순위 집계), 본 편수는 체크만 한 것까지 센 숫자를 보낸다(다른 참여자와 비교).
+   * 바뀐 게 없으면 서버를 거치지 않고 바로 결과로 간다.
+   */
   const submit = async () => {
     if (submitting || seenCount === 0) return;
     setError(null);
-    if (ratedCount > 0 && isDirty) {
+    if (isDirty) {
       setSubmitting(true);
       try {
         const res = await fetch("/api/year-end/vote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deviceId: getDeviceId(), ratings }),
+          body: JSON.stringify({ deviceId: getDeviceId(), ratings, seenCount }),
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.success) throw new Error(json.error || "제출하지 못했어요.");
         hapticImpact("medium");
         trackYearEndVoteSubmitted(ratedCount, !hasSubmitted);
-        setState((prev) => ({ ...prev, submitted: ratings, submittedAt: new Date().toISOString() }));
+        setState((prev) => ({
+          ...prev,
+          submitted: ratings,
+          submittedSeen: seenCount,
+          submittedAt: new Date().toISOString(),
+        }));
       } catch (e) {
         setError(e instanceof Error ? e.message : "제출하지 못했어요.");
         setConfirmOpen(false);
@@ -424,7 +466,7 @@ export default function YearEndClient() {
         {view === "result" && (
           <ResultView
             picks={state.picks}
-            onRevote={() => goTo("list")}
+            onBackToList={() => goTo("list")}
             onShowRanking={() => {
               trackYearEndRankingViewed("result");
               goTo("ranking");
@@ -442,23 +484,45 @@ export default function YearEndClient() {
       {view === "list" && (
         <SubmitBar
           seenCount={seenCount}
-          ratedCount={ratedCount}
           error={error}
           onSubmit={() => {
             setError(null);
             setConfirmOpen(true);
           }}
+          onReset={() => setResetOpen(true)}
         />
       )}
 
       {confirmOpen && (
         <ConfirmDialog
-          seenCount={seenCount}
-          ratedCount={ratedCount}
-          submitting={submitting}
+          title="정말 제출하시겠어요?"
+          confirmLabel={submitting ? "제출 중…" : "제출"}
+          busy={submitting}
           onCancel={() => setConfirmOpen(false)}
           onConfirm={submit}
-        />
+        >
+          <p className="mt-2 text-sm text-neutral-300">
+            총 <b className="text-orange-400">{seenCount}</b>작품을 체크했어요.
+          </p>
+          {seenCount > ratedCount && (
+            <p className="mt-1 text-xs text-neutral-500">
+              평점이 없는 {seenCount - ratedCount}작품은 순위에 반영되지 않아요.
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+
+      {resetOpen && (
+        <ConfirmDialog
+          title="투표를 처음부터 다시 할까요?"
+          confirmLabel="다시하기"
+          onCancel={() => setResetOpen(false)}
+          onConfirm={resetPicks}
+        >
+          <p className="mt-2 text-sm text-neutral-300">
+            체크한 <b className="text-orange-400">{seenCount}</b>작품과 평점이 모두 지워져요.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );
@@ -682,29 +746,39 @@ function ScrollButtons({ bottomOffset }: { bottomOffset: string }) {
 
 function SubmitBar({
   seenCount,
-  ratedCount,
   error,
   onSubmit,
+  onReset,
 }: {
   seenCount: number;
-  ratedCount: number;
   error: string | null;
   onSubmit: () => void;
+  onReset: () => void;
 }) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/5 bg-neutral-900/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
-      <div className="container mx-auto max-w-2xl px-4 py-3 flex items-center gap-4">
-        <p className="flex-shrink-0 text-[13px] leading-tight text-neutral-400">
-          본 영화 <b className="text-white">{seenCount}</b>
-          <br />
-          평점 <b className="text-orange-400">{ratedCount}</b>
-        </p>
-        <div className="flex-1">
-          {error && <p className="mb-1 text-xs text-red-400">{error}</p>}
+      <div className="container mx-auto max-w-2xl px-4 py-3">
+        {error && <p className="mb-1 text-xs text-red-400">{error}</p>}
+        <div className="flex gap-2">
+          <button
+            onClick={onReset}
+            disabled={seenCount === 0}
+            aria-label="투표 다시하기 (체크·평점 모두 지우기)"
+            className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-neutral-800 text-neutral-300 active:bg-neutral-700 disabled:text-neutral-600"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.8}
+                d="M16.023 9.348h4.992V4.356M2.985 19.644v-4.992h4.992M3.04 14.652l3.18 3.183a8.25 8.25 0 0013.804-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.183"
+              />
+            </svg>
+          </button>
           <button
             onClick={onSubmit}
             disabled={seenCount === 0}
-            className="w-full rounded-lg bg-orange-500 py-3 text-[15px] font-bold text-black active:bg-orange-600 disabled:bg-neutral-800 disabled:text-neutral-500"
+            className="h-12 flex-1 rounded-lg bg-orange-500 text-[15px] font-bold text-black active:bg-orange-600 disabled:bg-neutral-800 disabled:text-neutral-500"
           >
             제출하기
           </button>
@@ -715,17 +789,19 @@ function SubmitBar({
 }
 
 function ConfirmDialog({
-  seenCount,
-  ratedCount,
-  submitting,
+  title,
+  confirmLabel,
+  busy = false,
   onCancel,
   onConfirm,
+  children,
 }: {
-  seenCount: number;
-  ratedCount: number;
-  submitting: boolean;
+  title: string;
+  confirmLabel: string;
+  busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  children?: React.ReactNode;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
@@ -733,7 +809,6 @@ function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onCancel]);
 
-  const unrated = seenCount - ratedCount;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-8" onClick={onCancel}>
       <div
@@ -744,22 +819,19 @@ function ConfirmDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <p id="ye-confirm-title" className="text-base font-bold text-white">
-          정말 제출하시겠어요?
+          {title}
         </p>
-        <p className="mt-2 text-sm text-neutral-300">
-          총 <b className="text-orange-400">{seenCount}</b>작품을 체크했어요.
-        </p>
-        {unrated > 0 && <p className="mt-1 text-xs text-neutral-500">평점이 없는 {unrated}작품은 순위에 반영되지 않아요.</p>}
+        {children}
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button onClick={onCancel} className="rounded-lg bg-neutral-700 py-2.5 text-sm text-neutral-200">
             취소
           </button>
           <button
             onClick={onConfirm}
-            disabled={submitting}
+            disabled={busy}
             className="rounded-lg bg-orange-500 py-2.5 text-sm font-bold text-black disabled:opacity-60"
           >
-            {submitting ? "제출 중…" : "제출"}
+            {confirmLabel}
           </button>
         </div>
       </div>
@@ -767,14 +839,37 @@ function ConfirmDialog({
   );
 }
 
+/** 클립보드 복사. 막힌 환경(구형 WebView 등)은 textarea + execCommand로 한 번 더 시도한다. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
 /** 제출 후 화면: 내가 본 영화 포스터 모음 이미지 + 저장 + 다음 행동 버튼 */
 function ResultView({
   picks,
-  onRevote,
+  onBackToList,
   onShowRanking,
 }: {
   picks: Picks;
-  onRevote: () => void;
+  onBackToList: () => void;
   onShowRanking: () => void;
 }) {
   const [blob, setBlob] = useState<Blob | null>(null);
@@ -844,10 +939,17 @@ function ResultView({
     setHint("이미지를 길게 눌러 저장해 주세요.");
   };
 
+  /** 이벤트 페이지 링크만 클립보드에 복사 */
+  const shareEvent = async () => {
+    trackYearEndShared("event");
+    const ok = await copyText(`${window.location.origin}/year-end`);
+    setHint(ok ? "이벤트 링크를 복사했어요." : "링크를 복사하지 못했어요.");
+  };
+
   const shareResult = async () => {
     const url = `${window.location.origin}/year-end`;
     const text = `2026년 개봉작 중 ${items.length}편을 봤어요. 여러분은 몇 편 보셨나요?`;
-    trackYearEndShared();
+    trackYearEndShared("result");
     const f = file();
     try {
       if (f && navigator.canShare?.({ files: [f] })) {
@@ -861,19 +963,14 @@ function ResultView({
     } catch {
       return; // 공유 시트 취소
     }
-    try {
-      await navigator.clipboard.writeText(`${text} ${url}`);
-      setHint("링크를 복사했어요.");
-    } catch {
-      // 클립보드 접근 불가
-    }
+    if (await copyText(`${text} ${url}`)) setHint("링크를 복사했어요.");
   };
 
   if (items.length === 0) {
     return (
       <section className="py-20 text-center">
         <p className="text-sm text-neutral-400">아직 체크한 영화가 없어요.</p>
-        <button onClick={onRevote} className="mt-5 rounded-lg bg-orange-500 px-6 py-3 text-sm font-bold text-black">
+        <button onClick={onBackToList} className="mt-5 rounded-lg bg-orange-500 px-6 py-3 text-sm font-bold text-black">
           투표하러 가기
         </button>
       </section>
@@ -883,6 +980,7 @@ function ResultView({
   return (
     <section className="pt-6">
       <h1 className="text-xl font-bold text-white">올해 본 개봉작 {items.length}편</h1>
+      <SeenComparison seenCount={items.length} />
       <p className="mt-1 text-[13px] text-neutral-400">평점을 매긴 작품은 순위에 반영됐어요.</p>
 
       <div className="mt-4 overflow-hidden rounded-lg bg-neutral-950">
@@ -897,26 +995,80 @@ function ResultView({
       </div>
 
       <button
-        onClick={saveImage}
-        disabled={!imageUrl}
-        className="mt-3 w-full rounded-lg bg-orange-500 py-3 text-[15px] font-bold text-black active:bg-orange-600 disabled:bg-neutral-800 disabled:text-neutral-500"
+        onClick={onShowRanking}
+        className="mt-3 w-full rounded-lg bg-orange-500 py-3 text-[15px] font-bold text-black active:bg-orange-600"
       >
-        이미지 저장하기
+        영화 순위 보기
       </button>
-      {hint && <p className="mt-2 text-center text-xs text-orange-300">{hint}</p>}
 
       <div className="mt-2 grid grid-cols-3 gap-2 text-[13px]">
-        <button onClick={onRevote} className="rounded-lg bg-neutral-800 py-3 text-neutral-200">
-          투표 다시하기
+        <button
+          onClick={saveImage}
+          disabled={!imageUrl}
+          className="rounded-lg bg-neutral-800 py-3 text-neutral-200 disabled:text-neutral-500"
+        >
+          이미지 저장하기
+        </button>
+        <button onClick={shareEvent} className="rounded-lg bg-neutral-800 py-3 text-neutral-200">
+          이벤트 공유하기
         </button>
         <button onClick={shareResult} className="rounded-lg bg-neutral-800 py-3 text-neutral-200">
           결과 공유하기
         </button>
-        <button onClick={onShowRanking} className="rounded-lg bg-neutral-800 py-3 font-semibold text-white">
-          영화 순위 보기
-        </button>
       </div>
+      {hint && <p className="mt-3 text-center text-xs text-orange-300">{hint}</p>}
     </section>
+  );
+}
+
+/** 배수는 소수 첫째 자리까지, 2.0 → 2 */
+const formatRatio = (r: number) => String(Math.round(r * 10) / 10);
+
+/**
+ * "참여자 평균 5.2편보다 1.9배 더 보셨어요 · 상위 12%"
+ * - 평균의 1.2배 이상: 배수 + 상위 %
+ * - 평균보다 조금 많음: "조금 더" + 상위 %
+ * - 평균 이하: 비교 없이 평균만
+ * 참여자가 SEEN_STATS_MIN_PARTICIPANTS 미만이거나 불러오지 못하면 아무것도 안 보인다.
+ */
+function SeenComparison({ seenCount }: { seenCount: number }) {
+  const [stats, setStats] = useState<YearEndSeenStats | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/year-end/stats?seen=${seenCount}`)
+      .then((res) => res.json())
+      .then((json) => !cancelled && json.success && setStats(json.data))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [seenCount]);
+
+  if (!stats || stats.participants < SEEN_STATS_MIN_PARTICIPANTS || stats.average <= 0) return null;
+
+  const avg = <b className="font-bold text-white">{stats.average}편</b>;
+  const top = stats.topPercent <= 50 && (
+    <>
+      {" · "}상위 <b className="font-bold text-orange-400">{stats.topPercent}%</b>
+    </>
+  );
+  const ratio = seenCount / stats.average;
+
+  return (
+    <p className="mt-1.5 text-[14px] text-neutral-300">
+      {ratio >= 1.2 ? (
+        <>
+          참여자 평균 {avg}보다 <b className="font-bold text-orange-400">{formatRatio(ratio)}배</b> 더 보셨어요{top}
+        </>
+      ) : seenCount > stats.average ? (
+        <>
+          참여자 평균 {avg}보다 조금 더 보셨어요{top}
+        </>
+      ) : (
+        <>다른 참여자는 평균 {avg}을 봤어요</>
+      )}
+    </p>
   );
 }
 
@@ -968,9 +1120,11 @@ function RankingView({
                   <p className="mt-0.5 text-xs text-neutral-500">
                     평균 <span className="text-orange-400">★ {item.average.toFixed(1)}</span> · {item.voters}명 · 총점{" "}
                     {item.totalScore.toLocaleString()}
-                    {typeof mine === "number" && <span className="text-neutral-400"> · 내 평점 {mine}</span>}
                   </p>
                 </div>
+                {typeof mine === "number" && (
+                  <span className="flex-shrink-0 text-sm font-bold text-orange-400">내 별점 {mine}</span>
+                )}
               </li>
             );
           })}

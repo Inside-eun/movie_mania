@@ -20,7 +20,8 @@ interface YearEndModalProps {
 function hasSubmitted(): boolean {
   try {
     const raw = localStorage.getItem(YEAR_END_STATE_KEY);
-    return !!raw && JSON.parse(raw)?.submitted === true;
+    // 제출하면 submittedAt(ISO 문자열)이 찍힌다. submitted는 별점 객체라 true가 될 일이 없다.
+    return !!raw && typeof JSON.parse(raw)?.submittedAt === "string";
   } catch {
     return false;
   }

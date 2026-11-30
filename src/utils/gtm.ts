@@ -571,8 +571,8 @@ export const trackYearEndRankingViewed = (from: string) => {
 /**
  * 연말 결산: 공유 버튼
  */
-export const trackYearEndShared = () => {
-  trackEvent(GTM_EVENTS.YEAR_END_SHARED);
+export const trackYearEndShared = (target: "event" | "result") => {
+  trackEvent(GTM_EVENTS.YEAR_END_SHARED, { target });
 };
 
 /**

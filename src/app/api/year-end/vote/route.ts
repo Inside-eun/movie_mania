@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isValidDeviceId, validateRatings } from "@/lib/yearEnd";
+import { isValidDeviceId, validateRatings, validateSeenCount } from "@/lib/yearEnd";
 import { YearEndStoreError, submitBallot } from "@/lib/yearEndStore";
 import { yearEndNow } from "../now";
 
@@ -12,7 +12,7 @@ function clientIp(request: Request): string {
 
 /** 연말 결산 투표 제출. 같은 기기가 다시 보내면 이전 투표를 덮어쓴다. */
 export async function POST(request: Request) {
-  let body: { deviceId?: unknown; ratings?: unknown };
+  let body: { deviceId?: unknown; ratings?: unknown; seenCount?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -27,8 +27,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: validated.error }, { status: 400 });
   }
 
+  const seen = validateSeenCount(body.seenCount, Object.keys(validated.ratings).length);
+  if ("error" in seen) {
+    return NextResponse.json({ success: false, error: seen.error }, { status: 400 });
+  }
+
   try {
-    const { isNew } = await submitBallot(body.deviceId, validated.ratings, clientIp(request), yearEndNow());
+    const { isNew } = await submitBallot(
+      body.deviceId,
+      validated.ratings,
+      seen.seenCount,
+      clientIp(request),
+      yearEndNow(),
+    );
     return NextResponse.json({ success: true, isNew, count: Object.keys(validated.ratings).length });
   } catch (error) {
     if (error instanceof YearEndStoreError) {

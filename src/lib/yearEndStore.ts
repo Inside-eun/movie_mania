@@ -5,10 +5,13 @@
  * - {p}:ballots  hash  deviceId → 그 기기의 마지막 투표 JSON ({ 영화ID: 점수 })
  * - {p}:sum      hash  영화ID → 점수 합
  * - {p}:count    hash  영화ID → 점수를 준 기기 수
+ * - {p}:seen     zset  deviceId → 그 기기가 '봤어요' 체크한 편수 (별점 없는 것 포함)
+ * - {p}:seenTotal string  seen 점수의 합 (평균 계산용)
  * - {p}:rl:ip:{ip}:{yyyymmddhh}  string  IP별 시간당 제출 횟수 (1시간 만료)
  * - {p}:rl:new:{ip}:{yyyymmdd}   string  IP별 하루 신규 기기 수 (1일 만료)
  *
  * 같은 기기가 다시 제출하면 이전 점수를 빼고 새 점수를 더한다(Lua로 원자 처리).
+ * 별점이 하나도 없는 제출은 ballots에서 빼서 "N명 참여"·순위에는 잡히지 않고, 본 편수(seen)만 남는다.
  */
 import { Redis } from "@upstash/redis";
 import {
@@ -16,6 +19,7 @@ import {
   getYearEndStatus,
   type Ratings,
   type YearEndRanking,
+  type YearEndSeenStats,
 } from "@/lib/yearEnd";
 
 const PREFIX = process.env.YEAR_END_KEY_PREFIX || "yearend2026";
@@ -23,6 +27,8 @@ const KEYS = {
   ballots: `${PREFIX}:ballots`,
   sum: `${PREFIX}:sum`,
   count: `${PREFIX}:count`,
+  seen: `${PREFIX}:seen`,
+  seenTotal: `${PREFIX}:seenTotal`,
 };
 
 /** IP당 시간당 제출 횟수 상한 */
@@ -47,6 +53,7 @@ function getRedis(): Redis {
   return client;
 }
 
+// KEYS: ballots, sum, count, seen, seenTotal / ARGV: deviceId, ratings JSON, seenCount
 const SUBMIT_SCRIPT = `
 local old = redis.call('HGET', KEYS[1], ARGV[1])
 if old then
@@ -55,12 +62,21 @@ if old then
     redis.call('HINCRBY', KEYS[3], id, -1)
   end
 end
-for id, s in pairs(cjson.decode(ARGV[2])) do
+local new = cjson.decode(ARGV[2])
+for id, s in pairs(new) do
   redis.call('HINCRBY', KEYS[2], id, s)
   redis.call('HINCRBY', KEYS[3], id, 1)
 end
-redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
-if old then return 0 else return 1 end
+if next(new) == nil then
+  redis.call('HDEL', KEYS[1], ARGV[1])
+else
+  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+end
+local prevSeen = redis.call('ZSCORE', KEYS[4], ARGV[1])
+local seen = tonumber(ARGV[3])
+redis.call('ZADD', KEYS[4], seen, ARGV[1])
+redis.call('INCRBY', KEYS[5], seen - tonumber(prevSeen or '0'))
+if old or prevSeen then return 0 else return 1 end
 `;
 
 function kstStamp(now: Date, withHour: boolean): string {
@@ -76,7 +92,11 @@ async function enforceRateLimit(redis: Redis, ip: string, deviceId: string, now:
     throw new YearEndStoreError("잠시 후 다시 시도해 주세요.", 429);
   }
 
-  const isKnownDevice = (await redis.hexists(KEYS.ballots, deviceId)) === 1;
+  const [inBallots, seenScore] = await Promise.all([
+    redis.hexists(KEYS.ballots, deviceId),
+    redis.zscore(KEYS.seen, deviceId),
+  ]);
+  const isKnownDevice = inBallots === 1 || seenScore !== null;
   if (isKnownDevice) return;
 
   const dayKey = `${PREFIX}:rl:new:${ip}:${kstStamp(now, false)}`;
@@ -87,10 +107,11 @@ async function enforceRateLimit(redis: Redis, ip: string, deviceId: string, now:
   }
 }
 
-/** 투표 저장. 처음 투표한 기기면 true. */
+/** 투표 저장. 처음 투표한 기기면 true. seenCount = 별점 없이 체크만 한 것까지 포함한 본 편수. */
 export async function submitBallot(
   deviceId: string,
   ratings: Ratings,
+  seenCount: number,
   ip: string,
   now: Date = new Date(),
 ): Promise<{ isNew: boolean }> {
@@ -102,8 +123,8 @@ export async function submitBallot(
   await enforceRateLimit(redis, ip, deviceId, now);
   const result = await redis.eval(
     SUBMIT_SCRIPT,
-    [KEYS.ballots, KEYS.sum, KEYS.count],
-    [deviceId, JSON.stringify(ratings)],
+    [KEYS.ballots, KEYS.sum, KEYS.count, KEYS.seen, KEYS.seenTotal],
+    [deviceId, JSON.stringify(ratings), String(seenCount)],
   );
   return { isNew: Number(result) === 1 };
 }
@@ -140,4 +161,19 @@ export async function getRanking(now: Date = new Date()): Promise<YearEndRanking
     ranking,
     updatedAt: now.toISOString(),
   };
+}
+
+/** 본 편수 비교: 참여자 수, 평균, seenCount가 상위 몇 %인지. */
+export async function getSeenStats(seenCount: number): Promise<YearEndSeenStats> {
+  const redis = getRedis();
+  const [participants, total, greater] = await Promise.all([
+    redis.zcard(KEYS.seen),
+    redis.get<number | string>(KEYS.seenTotal),
+    redis.zcount(KEYS.seen, `(${seenCount}`, "+inf"),
+  ]);
+  if (!participants) return { participants: 0, average: 0, topPercent: 100 };
+  const average = Math.round((toNum(total) / participants) * 10) / 10;
+  // 나보다 많이 본 사람 수 + 1 = 내 등수 → 상위 %
+  const topPercent = Math.min(100, Math.max(1, Math.ceil(((greater + 1) / participants) * 100)));
+  return { participants, average, topPercent };
 }
