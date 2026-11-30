@@ -62,14 +62,15 @@ interface SavedState {
 /**
  * 화면 단계. URL(?step=)에 담아 히스토리 항목을 만든다.
  * → 앱(WKWebView)의 네이티브 스와이프 뒤로가기와 브라우저 뒤로가기가 단계별로 동작한다.
- * 단계는 intro → list → result → ranking 한 방향으로만 깊어진다.
+ * 단계는 list(인트로 + 투표 목록) → result → ranking 한 방향으로만 깊어진다.
+ * 예전 ?step=intro / ?step=list 링크는 모두 첫 화면(list)으로 연다.
  */
-type View = "intro" | "list" | "result" | "ranking";
-const VIEW_DEPTH: Record<View, number> = { intro: 0, list: 1, result: 2, ranking: 3 };
-const PARENT: Record<View, View> = { intro: "intro", list: "intro", result: "list", ranking: "result" };
+type View = "list" | "result" | "ranking";
+const VIEW_DEPTH: Record<View, number> = { list: 0, result: 1, ranking: 2 };
+const PARENT: Record<View, View> = { list: "list", result: "list", ranking: "result" };
 const viewFromStep = (step: string | null): View =>
-  step === "list" || step === "result" || step === "ranking" ? step : "intro";
-const urlFor = (view: View) => (view === "intro" ? "/year-end" : `/year-end?step=${view}`);
+  step === "result" || step === "ranking" ? step : "list";
+const urlFor = (view: View) => (view === "list" ? "/year-end" : `/year-end?step=${view}`);
 
 // v2: 별점을 10점 → 5점으로 바꾸면서 키를 올림 (이전 테스트 데이터와 섞이지 않게)
 const STATE_KEY = YEAR_END_STATE_KEY;
@@ -212,10 +213,23 @@ export default function YearEndClient() {
     if (loaded) saveState(state);
   }, [state, loaded]);
 
+  // 목록에 있는 동안 스크롤 위치를 계속 기억한다. 단계가 바뀐 뒤에 읽으면
+  // 짧은 결과 화면 때문에 이미 줄어든 값이 잡히므로 전환 시점이 아니라 스크롤마다 저장한다.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    if (view !== "list") return;
+    const onScroll = () => {
+      // 결과 화면으로 바뀌며 생긴 스크롤 이벤트는 리스너가 떼어지기 전에 와도 무시한다
+      if (viewRef.current === "list") listScrollY.current = window.scrollY;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [view]);
+
   // 단계가 바뀌면 맨 위로. 목록으로 돌아올 때는 보던 위치로.
   useEffect(() => {
     if (prevView.current === view) return;
-    if (prevView.current === "list") listScrollY.current = window.scrollY;
     prevView.current = view;
     const y = view === "list" ? listScrollY.current : 0;
     requestAnimationFrame(() => window.scrollTo({ top: y }));
@@ -341,7 +355,7 @@ export default function YearEndClient() {
     >
       <header className="sticky top-0 z-40 bg-neutral-900/95 backdrop-blur border-b border-white/5 pt-[env(safe-area-inset-top)]">
         <div className="relative container mx-auto max-w-2xl h-12 flex items-center justify-center px-4">
-          {view !== "intro" && (
+          {view !== "list" && (
             <button
               onClick={() => goTo(PARENT[view])}
               aria-label="이전 단계"
@@ -359,14 +373,12 @@ export default function YearEndClient() {
       </header>
 
       <main className="container mx-auto max-w-2xl px-4">
-        {view === "intro" && (
-          <IntroView onStart={() => goTo("list")} />
-        )}
-
         {view === "list" && (
           <>
-            <div className="pt-6 pb-4">
-              <h1 className="text-xl font-bold text-white">2026년 개봉작 {YEAR_END_CANDIDATES.length}편</h1>
+            <IntroView />
+
+            <div className="border-t border-white/5 pt-6 pb-4">
+              <h2 className="text-xl font-bold text-white">2026년 개봉작 {YEAR_END_CANDIDATES.length}편</h2>
               <div className="mt-1.5 flex items-center gap-3 text-[13px] text-neutral-400">
                 <button onClick={cycleSort} className="hover:text-white" aria-label={`정렬: ${SORT_LABEL[sortMode]} (누르면 변경)`}>
                   {SORT_LABEL[sortMode]}
@@ -449,9 +461,9 @@ const INTRO_IMAGE_MASK =
   "linear-gradient(to right, transparent, #000 12%, #000 88%, transparent), " +
   "linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent)";
 
-function IntroView({ onStart }: { onStart: () => void }) {
+function IntroView() {
   return (
-    <section className="pt-8 pb-6 text-center">
+    <section className="pt-8 pb-8 text-center">
       <h1 className="text-[26px] font-extrabold leading-tight text-white">2026년 개봉작 연말정산</h1>
       {/* 이미지 배경(#0B0B0C)이 페이지 배경(#171717)보다 어두워 네 변을 흐려 경계를 없앤다 */}
       <div
@@ -479,12 +491,6 @@ function IntroView({ onStart }: { onStart: () => void }) {
         12월 31일 최고의 개봉작이 선정됩니다!
       </p>
       <p className="mt-4 text-[13px] text-neutral-500">이벤트 기간 · 12월 1일 ~ 12월 31일</p>
-      <button
-        onClick={onStart}
-        className="mt-7 w-full max-w-[340px] rounded-lg bg-orange-500 py-3.5 text-[15px] font-bold text-black active:bg-orange-600"
-      >
-        2026년 상영작 투표하기
-      </button>
     </section>
   );
 }
