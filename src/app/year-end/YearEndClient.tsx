@@ -41,6 +41,7 @@ import {
 } from '@/utils/gtm';
 
 import { buildCollage } from './collage';
+import { pickSeenMessage, type SeenGroup } from './seenMessages';
 
 // 결과 이미지(2026 moviebox) canvas용 폰트 — next/font로 자체 호스팅해 외부 요청 없이 쓴다.
 const serifFont = DM_Serif_Display({ weight: "400", style: ["normal", "italic"], subsets: ["latin"], display: "block" });
@@ -1025,50 +1026,68 @@ function ResultView({
 const formatRatio = (r: number) => String(Math.round(r * 10) / 10);
 
 /**
- * "참여자 평균 5.2편보다 1.9배 더 보셨어요 · 상위 12%"
- * - 평균의 1.2배 이상: 배수 + 상위 %
- * - 평균보다 조금 많음: "조금 더" + 상위 %
- * - 평균 이하: 비교 없이 평균만
- * 참여자가 SEEN_STATS_MIN_PARTICIPANTS 미만이거나 불러오지 못하면 아무것도 안 보인다.
+ * 결과 화면 제목 아래 두 줄.
+ * 1) 평균 초과일 때만: "참여자 평균 5.6편보다 2.1배 더 보셨어요 · 상위 3%"
+ *    (평균의 1.2배 미만이면 "조금 더", 상위 %는 50% 이내일 때만)
+ * 2) 랜덤 문구 한 줄 (seenMessages.ts) — 평균 초과/이하/알 수 없음에 따라 후보가 다르다.
+ *
+ * 통계 응답을 받은 뒤에 그룹을 정한다(도중에 문구가 바뀌지 않게).
+ * 참여자 30명 미만이거나 조회에 실패하면 비교 줄 없이 공통 문구만.
  */
 function SeenComparison({ seenCount }: { seenCount: number }) {
   const [stats, setStats] = useState<YearEndSeenStats | null>(null);
+  const [settled, setSettled] = useState(false);
+  // 페이지 진입 시 한 번만 뽑는다 → 리렌더링·통계 갱신에도 문구 고정
+  const [roll] = useState(() => Math.random());
 
   useEffect(() => {
     let cancelled = false;
+    setSettled(false);
     fetch(`/api/year-end/stats?seen=${seenCount}`)
       .then((res) => res.json())
-      .then((json) => !cancelled && json.success && setStats(json.data))
-      .catch(() => {});
+      .then((json) => {
+        if (!cancelled && json.success) setStats(json.data);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSettled(true);
+      });
     return () => {
       cancelled = true;
     };
   }, [seenCount]);
 
-  if (!stats || stats.participants < SEEN_STATS_MIN_PARTICIPANTS || stats.average <= 0) return null;
+  const usable = !!stats && stats.participants >= SEEN_STATS_MIN_PARTICIPANTS && stats.average > 0;
+  const group: SeenGroup = !usable ? "unknown" : seenCount > stats.average ? "above" : "below";
+  const message = settled ? pickSeenMessage(seenCount, group, roll) : null;
 
-  const avg = <b className="font-bold text-white">{stats.average}편</b>;
-  const top = stats.topPercent <= 50 && (
-    <>
-      {" · "}상위 <b className="font-bold text-orange-400">{stats.topPercent}%</b>
-    </>
-  );
-  const ratio = seenCount / stats.average;
-
-  return (
-    <p className="mt-1.5 text-[14px] text-neutral-300">
-      {ratio >= 1.2 ? (
+  let comparison: React.ReactNode = null;
+  if (usable && group === "above") {
+    const avg = <b className="font-bold text-white">{stats.average}편</b>;
+    const ratio = seenCount / stats.average;
+    const top = stats.topPercent <= 50 && (
+      <>
+        {" · "}상위 <b className="font-bold text-orange-400">{stats.topPercent}%</b>
+      </>
+    );
+    comparison =
+      ratio >= 1.2 ? (
         <>
           참여자 평균 {avg}보다 <b className="font-bold text-orange-400">{formatRatio(ratio)}배</b> 더 보셨어요{top}
         </>
-      ) : seenCount > stats.average ? (
+      ) : (
         <>
           참여자 평균 {avg}보다 조금 더 보셨어요{top}
         </>
-      ) : (
-        <>다른 참여자는 평균 {avg}을 봤어요</>
-      )}
-    </p>
+      );
+  }
+
+  return (
+    <>
+      {comparison && <p className="mt-1.5 break-keep text-[14px] leading-snug text-neutral-300">{comparison}</p>}
+      {/* 응답 전에도 한 줄 높이를 잡아 두어 문구가 뜰 때 아래 내용이 밀리지 않게 한다 */}
+      <p className="mt-1.5 min-h-[1.375rem] break-keep text-[15px] leading-snug text-neutral-100">{message}</p>
+    </>
   );
 }
 
