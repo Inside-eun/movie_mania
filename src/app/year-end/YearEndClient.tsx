@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import { DM_Serif_Display, Poppins } from "next/font/google";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import PosterImage from "@/components/PosterImage";
@@ -24,6 +25,27 @@ import {
 } from "@/utils/gtm";
 
 import { buildCollage } from "./collage";
+
+// 결과 이미지(2026 moviebox) canvas용 폰트 — next/font로 자체 호스팅해 외부 요청 없이 쓴다.
+const serifFont = DM_Serif_Display({ weight: "400", style: ["normal", "italic"], subsets: ["latin"], display: "block" });
+const numberFont = Poppins({ weight: ["600", "700"], subsets: ["latin"], display: "block" });
+
+/** canvas는 폰트가 로드되기 전에 그리면 기본 글꼴로 나오므로 먼저 불러 둔다. */
+async function loadCollageFonts() {
+  const serif = serifFont.style.fontFamily;
+  const number = numberFont.style.fontFamily;
+  try {
+    await Promise.all([
+      document.fonts.load(`400 104px ${serif}`),
+      document.fonts.load(`italic 400 104px ${serif}`),
+      document.fonts.load(`700 40px ${number}`),
+      document.fonts.load(`600 20px ${number}`),
+    ]);
+  } catch {
+    // 폰트를 못 불러도 대체 글꼴로 그린다
+  }
+  return { serif, number };
+}
 
 /** 본 영화 = 키가 있음, 값은 별점 1~5 (아직 안 매겼으면 null — 순위 집계에서 빠진다) */
 type Picks = Record<string, number | null>;
@@ -751,7 +773,8 @@ function ResultView({
     setBlob(null);
     setImageUrl(null);
     setFailed(false);
-    buildCollage(items, window.location.host)
+    loadCollageFonts()
+      .then((fonts) => buildCollage(items, `${window.location.host}/year-end`, fonts))
       .then((b) => {
         if (cancelled) return;
         url = URL.createObjectURL(b);
