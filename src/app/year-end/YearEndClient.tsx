@@ -379,9 +379,16 @@ export default function YearEndClient() {
 
             <div className="border-t border-white/5 pt-6 pb-4">
               <h2 className="text-xl font-bold text-white">2026년 개봉작 {YEAR_END_CANDIDATES.length}편</h2>
-              <div className="mt-1.5 flex items-center gap-3 text-[13px] text-neutral-400">
-                <button onClick={cycleSort} className="hover:text-white" aria-label={`정렬: ${SORT_LABEL[sortMode]} (누르면 변경)`}>
+              <div className="mt-1.5 flex items-center justify-end gap-3 text-[13px] text-neutral-400">
+                <button
+                  onClick={cycleSort}
+                  className="flex items-center gap-0.5 hover:text-white"
+                  aria-label={`정렬: ${SORT_LABEL[sortMode]} (누르면 변경)`}
+                >
                   {SORT_LABEL[sortMode]}
+                  <svg className="h-3.5 w-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 9l6 6 6-6" />
+                  </svg>
                 </button>
                 <span className="text-neutral-700" aria-hidden>
                   |
