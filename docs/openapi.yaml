@@ -510,3 +510,164 @@ paths:
               schema:
                 type: object
                 properties: { success: { type: boolean, example: true } }
+
+  /year-end/vote:
+    post:
+      summary: Submit or replace a device's 2026 year-end ballot
+      description: >-
+        `dynamic = 'force-dynamic'`. Accepted until 2026-12-31 23:59:59 KST (no start
+        restriction, so the page works as soon as it is deployed). A device that submits again
+        replaces its previous ballot (old scores are subtracted atomically in Redis).
+        A submission with no ratings (movies only marked seen) is accepted: it records the seen
+        count but removes the device from the ranking ballots, so it does not count toward `totalVoters`.
+        Rate limits per client IP: 30 submits/hour, 20 new devices/day.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deviceId: { type: string, format: uuid, description: Random ID kept in the browser's localStorage }
+                ratings:
+                  type: object
+                  description: Candidate KOBIS movieCd → star rating 1–5 (movies marked seen without a rating are not sent). May be empty.
+                  additionalProperties: { type: integer, minimum: 1, maximum: 5 }
+                seenCount:
+                  type: integer
+                  minimum: 1
+                  description: >-
+                    Number of movies marked seen, including unrated ones. Must be ≥ the number of ratings
+                    and ≤ the candidate count. Defaults to the number of ratings when omitted (older clients).
+              required: [deviceId, ratings]
+      responses:
+        "200":
+          description: Ballot saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  isNew: { type: boolean, description: true on this device's first ballot }
+                  count: { type: integer, description: Number of movies scored }
+        "400":
+          description: Invalid JSON, deviceId, unknown candidate, score out of range, or invalid seenCount.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "403":
+          description: Voting has closed (after 2026-12-31 KST). Submissions before Dec 1 are accepted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "429":
+          description: IP rate limit exceeded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Failed to persist the ballot.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Upstash Redis is not configured.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+
+  /year-end/ranking:
+    get:
+      summary: Live 2026 year-end ranking
+      description: >-
+        `dynamic = 'force-dynamic'`, `Cache-Control: public, s-maxage=10, stale-while-revalidate=30`.
+        Sorted by Bayesian weighted rating (IMDb style): `weighted = v/(v+m)·R + m/(v+m)·C`, where R is the
+        movie's mean, v its voter count, C the mean of all ratings and m the median voter count of rated
+        movies (minimum 3). Ties fall back to voter count, then mean. Movies nobody scored are omitted.
+        The UI only shows it after the viewer has voted (or after voting closes); the endpoint itself is public.
+      responses:
+        "200":
+          description: Current ranking.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [upcoming, open, closed] }
+                      totalVoters: { type: integer }
+                      updatedAt: { type: string, format: date-time }
+                      ranking:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string }
+                            title: { type: string }
+                            posterUrl: { type: string, nullable: true }
+                            totalScore: { type: integer }
+                            voters: { type: integer }
+                            average: { type: number, description: Average star rating (1–5), rounded to one decimal }
+                            weighted: { type: number, description: Bayesian weighted rating used for ordering, rounded to two decimals }
+        "500":
+          description: Failed to read the ranking.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Upstash Redis is not configured.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+
+  /year-end/stats:
+    get:
+      summary: Compare a seen count with other 2026 year-end participants
+      description: >-
+        `dynamic = 'force-dynamic'`, `Cache-Control: public, s-maxage=30, stale-while-revalidate=60`.
+        Uses the seen counts of every device that submitted. The result screen hides the comparison
+        while `participants` is below 30.
+      parameters:
+        - name: seen
+          in: query
+          required: true
+          description: The viewer's seen count (1 to the candidate count).
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Comparison stats.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      participants: { type: integer, description: Devices that submitted a seen count }
+                      average: { type: number, description: Average seen count, rounded to one decimal }
+                      topPercent:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                        description: "Top N% for the given seen count: (devices with a higher count + 1) / participants"
+        "400":
+          description: Missing or out-of-range `seen`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Failed to read the stats.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Upstash Redis is not configured.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }

@@ -17,6 +17,8 @@
     "sync:instagram": "npx tsx src/scripts/sync-instagram-events.ts",
     "cgv:movno": "npx tsx src/scripts/fetchCgvMovNo.ts",
     "cgv:movno:batch": "npx tsx src/scripts/batchFetchCgvMovNo.ts",
+    "yearend:candidates": "npx tsx src/scripts/buildYearEndCandidates.ts",
+    "yearend:reset": "npx tsx src/scripts/resetYearEndVotes.ts",
     "status:dashboard": "npx tsx src/scripts/generateStatusDashboard.ts",
     "status:dashboard:open": "npx tsx src/scripts/generateStatusDashboard.ts && open .status-dashboard/index.html",
     "test:e2e": "playwright test",

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -10,10 +11,16 @@ import {
 } from 'react';
 
 import { mockEvents, CuratedEvent, isEventEnded } from '@/data/events';
+import { getYearEndStatus } from '@/lib/yearEndPeriod';
 import { getLocalDateString } from '@/utils/date';
-import { trackQuizBannerClicked, trackBannerIndicatorClicked } from '@/utils/gtm';
+import {
+  trackQuizBannerClicked,
+  trackBannerIndicatorClicked,
+  trackYearEndBannerClicked,
+} from '@/utils/gtm';
 
 import PosterImage from './PosterImage';
+import { YearEndSlide } from './YearEndBanner';
 
 interface MovieBannerProps {
   onEventClick?: (eventId: string) => void;
@@ -89,6 +96,7 @@ function usePosterByTitle(titles: string[]) {
 }
 
 export default function MovieBanner({ onEventClick }: MovieBannerProps) {
+  const router = useRouter();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [fading, setFading] = useState(false);
 
@@ -117,8 +125,12 @@ export default function MovieBanner({ onEventClick }: MovieBannerProps) {
     return slides;
   }, [activeEvents, posterByTitle]);
 
-  // index 0 ~ eventSlides.length-1 = 기획전 슬라이드, 마지막 index = 퀴즈 배너
-  const totalSlides = eventSlides.length + 1;
+  // 연말정산 투표가 끝나기 전(~12/31)엔 맨 앞에 연말정산 배너를 둔다.
+  const showYearEnd = getYearEndStatus() !== "closed";
+  const eventOffset = showYearEnd ? 1 : 0;
+
+  // [연말정산] → 기획전 슬라이드들 → 마지막 index = 퀴즈 배너
+  const totalSlides = eventOffset + eventSlides.length + 1;
   const quizIndex = totalSlides - 1;
 
   const goTo = useCallback(
@@ -190,11 +202,15 @@ export default function MovieBanner({ onEventClick }: MovieBannerProps) {
   }
   if (totalSlides === 0) return null;
 
+  const isYearEndSlide = showYearEnd && currentIndex === 0;
   const isQuizSlide = currentIndex === quizIndex;
-  const slide = isQuizSlide ? null : eventSlides[currentIndex];
+  const slide = isQuizSlide || isYearEndSlide ? null : eventSlides[currentIndex - eventOffset];
 
   const handleClick = () => {
-    if (isQuizSlide) {
+    if (isYearEndSlide) {
+      trackYearEndBannerClicked();
+      router.push('/year-end');
+    } else if (isQuizSlide) {
       trackQuizBannerClicked();
       window.open('https://cine21.com/event/quiz', '_blank', 'noopener,noreferrer');
     } else if (slide && onEventClick) {
@@ -210,7 +226,9 @@ export default function MovieBanner({ onEventClick }: MovieBannerProps) {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      {isQuizSlide ? (
+      {isYearEndSlide ? (
+        <YearEndSlide fading={fading} priority />
+      ) : isQuizSlide ? (
         <div
           className="absolute inset-0 flex items-center px-4"
           style={{ opacity: fading ? 0 : 1, transition: "opacity 0.25s" }}
@@ -301,7 +319,13 @@ export default function MovieBanner({ onEventClick }: MovieBannerProps) {
                 trackBannerIndicatorClicked("event", i);
                 goTo(i);
               }}
-              aria-label={i === quizIndex ? "퀴즈 배너로 이동" : `${i + 1}번 기획전으로 이동`}
+              aria-label={
+                showYearEnd && i === 0
+                  ? "연말정산 배너로 이동"
+                  : i === quizIndex
+                    ? "퀴즈 배너로 이동"
+                    : `${i - eventOffset + 1}번 기획전으로 이동`
+              }
               className="rounded-full transition-all duration-300"
               style={{
                 width: i === currentIndex ? "16px" : "6px",
