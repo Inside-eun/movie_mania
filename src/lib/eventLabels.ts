@@ -34,6 +34,7 @@ const EVENT_LABELS: Record<string, string> = {
   recommendation_clicked: "추천작 클릭",
   quiz_banner_clicked: "퀴즈 배너 클릭",
   banner_indicator_clicked: "배너 인디케이터",
+  event_banner_clicked: "기획전 배너 클릭",
 
   year_end_movie_seen: "연말 결산 봤어요",
   year_end_vote_submitted: "연말 결산 투표 제출",
@@ -44,6 +45,15 @@ const EVENT_LABELS: Record<string, string> = {
   year_end_banner_clicked: "연말 결산 홈 배너 클릭",
   year_end_modal_clicked: "연말 결산 팝업 클릭",
   year_end_modal_dismissed: "연말 결산 팝업 닫기",
+  year_end_vote_started: "연말 결산 투표 시작",
+  year_end_movie_unseen: "연말 결산 봤어요 해제",
+  year_end_only_seen_toggled: "연말 결산 본 영화만",
+  year_end_submit_clicked: "연말 결산 제출 클릭",
+  year_end_vote_failed: "연말 결산 제출 실패",
+  year_end_vote_reset: "연말 결산 다시하기",
+  year_end_ranking_more_clicked: "연말 결산 순위 더보기",
+  year_end_image_failed: "연말 결산 이미지 생성 실패",
+  year_end_nav_clicked: "연말 결산 뒤로/홈",
 
   event_list_item_clicked: "기획전 목록 클릭",
   event_movie_clicked: "기획전 영화 클릭",

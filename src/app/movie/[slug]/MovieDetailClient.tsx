@@ -15,6 +15,7 @@ import {
   trackWishlistRemove,
   trackRecommendationClicked,
   trackBackButtonClicked,
+  withShareUtm,
 } from "@/utils/gtm";
 import { hapticImpact } from "@/lib/haptics";
 import { useWishlist } from "@/hooks";
@@ -307,7 +308,9 @@ function MovieDetailPageInner() {
     if (movie.source) shareParams.set("source", movie.source);
     if (posterUrl) shareParams.set("poster", posterUrl);
 
-    const shareUrl = `${window.location.origin}/movie/${params.slug}?${shareParams.toString()}`;
+    const baseUrl = `${window.location.origin}/movie/${params.slug}?${shareParams.toString()}`;
+    const shareUrlFor = (source: "kakaotalk" | "share_sheet" | "copy_link") =>
+      withShareUtm(baseUrl, { source, campaign: "movie_share" });
     const shareText = `${movie.title} - ${movie.theater} ${movie.time}`;
 
     trackMovieShareClicked(movie.title, movie.theater);
@@ -316,6 +319,7 @@ function MovieDetailPageInner() {
     const kakao = typeof window !== "undefined" ? window.Kakao : undefined;
     if (kakao?.isInitialized?.()) {
       try {
+        const shareUrl = shareUrlFor("kakaotalk");
         const imageUrl = posterUrl.startsWith("http")
           ? posterUrl
           : `${window.location.origin}${posterUrl}`;
@@ -343,7 +347,7 @@ function MovieDetailPageInner() {
 
     if (navigator.share) {
       try {
-        await navigator.share({ title: movie.title, text: shareText, url: shareUrl });
+        await navigator.share({ title: movie.title, text: shareText, url: shareUrlFor("share_sheet") });
       } catch {
         // 사용자가 공유 시트를 취소한 경우 등은 무시
       }
@@ -351,7 +355,7 @@ function MovieDetailPageInner() {
     }
 
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(shareUrlFor("copy_link"));
       alert("링크가 복사되었습니다.");
     } catch {
       // 클립보드 접근 불가 시 조용히 무시

@@ -134,11 +134,12 @@ export default function Home() {
 
   const goToHome = useCallback(() => {
     hapticImpact("light");
-    trackTabChanged("home");
+    // 이미 홈이면 맨 위로 스크롤만 한다 — 탭이 바뀐 게 아니므로 tab_changed/page_view를 보내지 않는다.
     if (!showWishlistView && !showInfoView && !showEventsView) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    trackTabChanged("home");
     setShowWishlistView(false);
     setShowInfoView(false);
     setShowEventsView(false);
