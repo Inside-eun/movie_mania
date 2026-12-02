@@ -32,12 +32,22 @@ import {
 } from '@/lib/yearEnd';
 import { YEAR_END_STATE_KEY } from '@/lib/yearEndPeriod';
 import {
+  trackYearEndImageFailed,
   trackYearEndImageSaved,
   trackYearEndMovieSeen,
+  trackYearEndMovieUnseen,
+  trackYearEndNavClicked,
+  trackYearEndOnlySeenToggled,
+  trackYearEndRankingMoreClicked,
   trackYearEndRankingViewed,
   trackYearEndShared,
   trackYearEndSortChanged,
+  trackYearEndSubmitClicked,
+  trackYearEndVoteFailed,
+  trackYearEndVoteReset,
+  trackYearEndVoteStarted,
   trackYearEndVoteSubmitted,
+  withShareUtm,
 } from '@/utils/gtm';
 
 import { buildCollage } from './collage';
@@ -305,13 +315,15 @@ export default function YearEndClient() {
 
   const toggleSeen = (movie: YearEndCandidate) => {
     hapticImpact("light");
+    // 추적은 상태 갱신 함수 밖에서 — 갱신 함수는 React가 두 번 부를 수 있어 이벤트가 중복된다.
+    if (movie.id in state.picks) trackYearEndMovieUnseen(movie.title);
+    else trackYearEndMovieSeen(movie.title);
     setState((prev) => {
       const picks = { ...prev.picks };
       if (movie.id in picks) {
         delete picks[movie.id];
       } else {
         picks[movie.id] = null;
-        trackYearEndMovieSeen(movie.title);
       }
       return { ...prev, picks };
     });
@@ -338,6 +350,7 @@ export default function YearEndClient() {
    */
   const resetPicks = () => {
     hapticImpact("medium");
+    trackYearEndVoteReset(seenCount);
     setState((prev) => ({ ...prev, picks: {} }));
     setOnlySeen(false);
     setError(null);
@@ -362,7 +375,7 @@ export default function YearEndClient() {
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.success) throw new Error(json.error || "제출하지 못했어요.");
         hapticImpact("medium");
-        trackYearEndVoteSubmitted(ratedCount, !hasSubmitted);
+        trackYearEndVoteSubmitted(seenCount, ratedCount, !hasSubmitted);
         setState((prev) => ({
           ...prev,
           submitted: ratings,
@@ -370,6 +383,7 @@ export default function YearEndClient() {
           submittedAt: new Date().toISOString(),
         }));
       } catch (e) {
+        trackYearEndVoteFailed(e instanceof Error ? e.message : "unknown");
         setError(e instanceof Error ? e.message : "제출하지 못했어요.");
         setConfirmOpen(false);
         return;
@@ -403,7 +417,10 @@ export default function YearEndClient() {
         <div className="relative container mx-auto max-w-2xl h-12 flex items-center justify-center px-4">
           {view !== "home" && (
             <button
-              onClick={() => goTo(PARENT[view])}
+              onClick={() => {
+                trackYearEndNavClicked("back", view);
+                goTo(PARENT[view]);
+              }}
               aria-label="이전 단계"
               className="absolute left-2 w-10 h-10 flex items-center justify-center text-neutral-400 hover:text-white"
             >
@@ -412,7 +429,14 @@ export default function YearEndClient() {
               </svg>
             </button>
           )}
-          <button onClick={() => router.push("/")} className="text-[15px] font-bold text-white" aria-label="영화방랑자 홈으로">
+          <button
+            onClick={() => {
+              trackYearEndNavClicked("home", view);
+              router.push("/");
+            }}
+            className="text-[15px] font-bold text-white"
+            aria-label="영화방랑자 홈으로"
+          >
             영화방랑자
           </button>
         </div>
@@ -446,7 +470,10 @@ export default function YearEndClient() {
                   |
                 </span>
                 <button
-                  onClick={() => setOnlySeen((v) => !v)}
+                  onClick={() => {
+                    trackYearEndOnlySeenToggled(!onlySeen);
+                    setOnlySeen((v) => !v);
+                  }}
                   aria-pressed={onlySeen}
                   className={onlySeen ? "text-orange-400" : "hover:text-white"}
                 >
@@ -487,13 +514,21 @@ export default function YearEndClient() {
 
       {view !== "result" && <ScrollButtons bottomOffset="6.5rem" />}
 
-      {view === "home" && <VoteCtaBar onVote={() => goTo("vote")} />}
+      {view === "home" && (
+        <VoteCtaBar
+          onVote={() => {
+            trackYearEndVoteStarted(hasSubmitted);
+            goTo("vote");
+          }}
+        />
+      )}
 
       {view === "vote" && (
         <SubmitBar
           seenCount={seenCount}
           error={error}
           onSubmit={() => {
+            trackYearEndSubmitClicked(seenCount, ratedCount);
             setError(null);
             setConfirmOpen(true);
           }}
@@ -861,6 +896,10 @@ function ConfirmDialog({
   );
 }
 
+/** 공유용 이벤트 링크 — 공유 경로(source)와 버튼(content)별 UTM을 붙여 유입을 구분한다. */
+const shareLink = (source: "share_sheet" | "copy_link", content: "event" | "result") =>
+  withShareUtm(`${window.location.origin}/year-end`, { source, campaign: "year_end_2026", content });
+
 /** 클립보드 복사. 막힌 환경(구형 WebView 등)은 textarea + execCommand로 한 번 더 시도한다. */
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -925,7 +964,11 @@ function ResultView({
         setBlob(b);
         setImageUrl(url);
       })
-      .catch(() => !cancelled && setFailed(true));
+      .catch(() => {
+        if (cancelled) return;
+        setFailed(true);
+        trackYearEndImageFailed(items.length);
+      });
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
@@ -963,29 +1006,32 @@ function ResultView({
 
   /** 이벤트 페이지 링크만 클립보드에 복사 */
   const shareEvent = async () => {
-    trackYearEndShared("event");
-    const ok = await copyText(`${window.location.origin}/year-end`);
+    const ok = await copyText(shareLink("copy_link", "event"));
+    trackYearEndShared("event", ok ? "copy" : "failed");
     setHint(ok ? "이벤트 링크를 복사했어요." : "링크를 복사하지 못했어요.");
   };
 
   const shareResult = async () => {
-    const url = `${window.location.origin}/year-end`;
     const text = `2026년 개봉작 중 ${items.length}편을 봤어요. 여러분은 몇 편 보셨나요?`;
-    trackYearEndShared("result");
     const f = file();
     try {
       if (f && navigator.canShare?.({ files: [f] })) {
-        await navigator.share({ files: [f], title: SHARE_TITLE, text: `${text} ${url}` });
+        await navigator.share({ files: [f], title: SHARE_TITLE, text: `${text} ${shareLink("share_sheet", "result")}` });
+        trackYearEndShared("result", "share_image");
         return;
       }
       if (navigator.share) {
-        await navigator.share({ title: SHARE_TITLE, text, url });
+        await navigator.share({ title: SHARE_TITLE, text, url: shareLink("share_sheet", "result") });
+        trackYearEndShared("result", "share_link");
         return;
       }
     } catch {
+      trackYearEndShared("result", "cancelled");
       return; // 공유 시트 취소
     }
-    if (await copyText(`${text} ${url}`)) setHint("링크를 복사했어요.");
+    const ok = await copyText(`${text} ${shareLink("copy_link", "result")}`);
+    trackYearEndShared("result", ok ? "copy" : "failed");
+    if (ok) setHint("링크를 복사했어요.");
   };
 
   if (items.length === 0) {
@@ -1183,7 +1229,10 @@ function RankingView({
           </ol>
           {remaining > 0 && (
             <button
-              onClick={() => setShown((n) => n + RANKING_PAGE)}
+              onClick={() => {
+                trackYearEndRankingMoreClicked(shown);
+                setShown((n) => n + RANKING_PAGE);
+              }}
               className="mt-4 flex w-full items-center justify-center gap-1 rounded-lg bg-neutral-800 py-3 text-sm text-neutral-200 active:bg-neutral-700"
             >
               더보기 <span className="text-neutral-500">({remaining.toLocaleString()}개 더)</span>

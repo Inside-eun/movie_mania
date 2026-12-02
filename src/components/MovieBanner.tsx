@@ -16,6 +16,7 @@ import { getLocalDateString } from '@/utils/date';
 import {
   trackQuizBannerClicked,
   trackBannerIndicatorClicked,
+  trackEventBannerClicked,
   trackYearEndBannerClicked,
 } from '@/utils/gtm';
 
@@ -214,6 +215,7 @@ export default function MovieBanner({ onEventClick }: MovieBannerProps) {
       trackQuizBannerClicked();
       window.open('https://cine21.com/event/quiz', '_blank', 'noopener,noreferrer');
     } else if (slide && onEventClick) {
+      trackEventBannerClicked(slide.event.title, currentIndex);
       onEventClick(slide.event.id);
     }
   };

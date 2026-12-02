@@ -81,6 +81,9 @@ export const GTM_EVENTS = {
   // 배너 인디케이터 클릭
   BANNER_INDICATOR_CLICKED: 'banner_indicator_clicked',
 
+  // 홈 배너의 기획전 슬라이드 클릭
+  EVENT_BANNER_CLICKED: 'event_banner_clicked',
+
   // 2026 연말 결산 투표
   YEAR_END_MOVIE_SEEN: 'year_end_movie_seen',
   YEAR_END_VOTE_SUBMITTED: 'year_end_vote_submitted',
@@ -91,6 +94,15 @@ export const GTM_EVENTS = {
   YEAR_END_BANNER_CLICKED: 'year_end_banner_clicked',
   YEAR_END_MODAL_CLICKED: 'year_end_modal_clicked',
   YEAR_END_MODAL_DISMISSED: 'year_end_modal_dismissed',
+  YEAR_END_VOTE_STARTED: 'year_end_vote_started',
+  YEAR_END_MOVIE_UNSEEN: 'year_end_movie_unseen',
+  YEAR_END_ONLY_SEEN_TOGGLED: 'year_end_only_seen_toggled',
+  YEAR_END_SUBMIT_CLICKED: 'year_end_submit_clicked',
+  YEAR_END_VOTE_FAILED: 'year_end_vote_failed',
+  YEAR_END_VOTE_RESET: 'year_end_vote_reset',
+  YEAR_END_RANKING_MORE_CLICKED: 'year_end_ranking_more_clicked',
+  YEAR_END_IMAGE_FAILED: 'year_end_image_failed',
+  YEAR_END_NAV_CLICKED: 'year_end_nav_clicked',
 
   // 찜 목록 캘린더 관련
   CALENDAR_MONTH_CHANGED: 'calendar_month_changed',
@@ -446,6 +458,31 @@ export const trackEventMovieClicked = (movieTitle: string, eventTitle: string) =
 };
 
 /**
+ * 홈 배너에서 기획전 슬라이드 클릭 이벤트 (index = 배너 내 슬라이드 위치, 0부터)
+ */
+export const trackEventBannerClicked = (eventTitle: string, index: number) => {
+  trackEvent(GTM_EVENTS.EVENT_BANNER_CLICKED, { event_title: eventTitle, index });
+};
+
+/**
+ * 공유 링크에 UTM을 붙인다. 카카오톡·클립보드로 들어온 방문이 '직접 방문'으로 묻히지 않게
+ * 공유 경로별로 구분한다. utm_medium=social이라 GA4 기본 채널 그룹에서는 'Organic Social'로 잡힌다.
+ *
+ * source: kakaotalk(카카오 공유) | share_sheet(OS 공유 시트) | copy_link(클립보드 복사)
+ */
+export const withShareUtm = (
+  url: string,
+  utm: { source: 'kakaotalk' | 'share_sheet' | 'copy_link'; campaign: string; content?: string }
+): string => {
+  const u = new URL(url);
+  u.searchParams.set('utm_source', utm.source);
+  u.searchParams.set('utm_medium', 'social');
+  u.searchParams.set('utm_campaign', utm.campaign);
+  if (utm.content) u.searchParams.set('utm_content', utm.content);
+  return u.toString();
+};
+
+/**
  * 배너 인디케이터(페이지네이션 점) 클릭 이벤트
  */
 export const trackBannerIndicatorClicked = (bannerType: 'event' | 'news', index: number) => {
@@ -555,24 +592,97 @@ export const trackYearEndMovieSeen = (movieTitle: string) => {
 };
 
 /**
- * 연말 결산: 투표 제출 (rated_count = 점수 매긴 영화 수, is_first = 이 기기의 첫 제출 여부)
+ * 연말 결산: '봤어요' 체크 해제
  */
-export const trackYearEndVoteSubmitted = (ratedCount: number, isFirst: boolean) => {
-  trackEvent(GTM_EVENTS.YEAR_END_VOTE_SUBMITTED, { rated_count: ratedCount, is_first: isFirst });
+export const trackYearEndMovieUnseen = (movieTitle: string) => {
+  trackEvent(GTM_EVENTS.YEAR_END_MOVIE_UNSEEN, { movie_title: movieTitle });
 };
 
 /**
- * 연말 결산: 실시간 순위 열람 (from = after_submit | tab | submit_bar)
+ * 연말 결산: 첫 화면 '나도 투표하기' 클릭 (has_submitted = 이미 제출한 적 있는 기기인지)
+ */
+export const trackYearEndVoteStarted = (hasSubmitted: boolean) => {
+  trackEvent(GTM_EVENTS.YEAR_END_VOTE_STARTED, { has_submitted: hasSubmitted });
+};
+
+/**
+ * 연말 결산: '본 영화만' 필터 켜기/끄기
+ */
+export const trackYearEndOnlySeenToggled = (enabled: boolean) => {
+  trackEvent(GTM_EVENTS.YEAR_END_ONLY_SEEN_TOGGLED, { enabled });
+};
+
+/**
+ * 연말 결산: 하단 '제출하기' 클릭(확인 팝업 열림). 실제 제출(vote_submitted)과 비교하면 팝업 이탈률이 나온다.
+ */
+export const trackYearEndSubmitClicked = (seenCount: number, ratedCount: number) => {
+  trackEvent(GTM_EVENTS.YEAR_END_SUBMIT_CLICKED, { seen_count: seenCount, rated_count: ratedCount });
+};
+
+/**
+ * 연말 결산: 투표 제출 (seen_count = 체크한 영화 수, rated_count = 점수 매긴 영화 수,
+ * is_first = 이 기기의 첫 제출 여부)
+ */
+export const trackYearEndVoteSubmitted = (seenCount: number, ratedCount: number, isFirst: boolean) => {
+  trackEvent(GTM_EVENTS.YEAR_END_VOTE_SUBMITTED, {
+    seen_count: seenCount,
+    rated_count: ratedCount,
+    is_first: isFirst,
+  });
+};
+
+/**
+ * 연말 결산: 투표 제출 실패 (reason = 서버/네트워크 오류 메시지 앞부분)
+ */
+export const trackYearEndVoteFailed = (reason: string) => {
+  trackEvent(GTM_EVENTS.YEAR_END_VOTE_FAILED, { reason: reason.slice(0, 100) });
+};
+
+/**
+ * 연말 결산: '투표 다시하기'로 체크·평점 초기화
+ */
+export const trackYearEndVoteReset = (seenCount: number) => {
+  trackEvent(GTM_EVENTS.YEAR_END_VOTE_RESET, { seen_count: seenCount });
+};
+
+/**
+ * 연말 결산: 결과 화면에서 '영화 순위 보기' 클릭 (from = result)
  */
 export const trackYearEndRankingViewed = (from: string) => {
   trackEvent(GTM_EVENTS.YEAR_END_RANKING_VIEWED, { from });
 };
 
 /**
- * 연말 결산: 공유 버튼
+ * 연말 결산: 실시간 순위 '더보기' (shown = 누르기 전까지 보이던 순위 개수)
  */
-export const trackYearEndShared = (target: "event" | "result") => {
-  trackEvent(GTM_EVENTS.YEAR_END_SHARED, { target });
+export const trackYearEndRankingMoreClicked = (shown: number) => {
+  trackEvent(GTM_EVENTS.YEAR_END_RANKING_MORE_CLICKED, { shown });
+};
+
+/**
+ * 연말 결산: 공유 버튼
+ * method = share_image(이미지 첨부 공유 시트) | share_link(링크 공유 시트) | copy(클립보드)
+ *        | cancelled(공유 시트 닫음) | failed(복사 실패)
+ */
+export const trackYearEndShared = (
+  target: "event" | "result",
+  method: "share_image" | "share_link" | "copy" | "cancelled" | "failed"
+) => {
+  trackEvent(GTM_EVENTS.YEAR_END_SHARED, { target, method });
+};
+
+/**
+ * 연말 결산: 결과 포스터 모음 이미지 생성 실패
+ */
+export const trackYearEndImageFailed = (movieCount: number) => {
+  trackEvent(GTM_EVENTS.YEAR_END_IMAGE_FAILED, { movie_count: movieCount });
+};
+
+/**
+ * 연말 결산: 상단 '이전 단계' / '영화방랑자'(홈) 버튼 — 어느 단계에서 나가는지 본다.
+ */
+export const trackYearEndNavClicked = (action: "back" | "home", step: string) => {
+  trackEvent(GTM_EVENTS.YEAR_END_NAV_CLICKED, { action, step });
 };
 
 /**
@@ -583,7 +693,8 @@ export const trackYearEndSortChanged = (sort: string) => {
 };
 
 /**
- * 연말 결산: 포스터 모음 이미지 저장 (method = share | download)
+ * 연말 결산: 포스터 모음 이미지 저장
+ * method = share(공유 시트로 저장 완료) | download — 성공한 경우만 보낸다.
  */
 export const trackYearEndImageSaved = (method: string, movieCount: number) => {
   trackEvent(GTM_EVENTS.YEAR_END_IMAGE_SAVED, { method, movie_count: movieCount });
